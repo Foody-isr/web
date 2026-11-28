@@ -15,20 +15,19 @@ type Props = {
   removalError: boolean;
   disabled: boolean;
   children?: ReactNode;
-  accountSection?: ReactNode;
-  preferencesSection?: ReactNode;
+  wallets?: ReactNode;
+  saveConsent?: { checked: boolean; onChange: (checked: boolean) => void; hosted: boolean; disabled: boolean };
 };
 
 /**
- * A compact card selector; new card details stay on the hosted provider page.
- * Fixed corners preserve its checkout geometry across restaurant themes.
+ * Shows available wallets, saved cards and the inline form for a new card.
  */
 export function CheckoutPaymentCard(props: Props) {
   const { t } = useI18n();
   const groupId = useId();
-  const { methods, selectedId, disabled, removing, canSave } =
-    props;
+  const { methods, selectedId, disabled, removing, canSave, saveConsent } = props;
   const blocked = disabled || removing;
+  const hostedSignup = saveConsent?.checked && saveConsent.hosted;
   const brandLabel = (brand?: string) =>
     ({ VISA: "Visa", MASTERCARD: "Mastercard", AMEX: "American Express" })[
       brand?.toUpperCase() ?? ""
@@ -36,23 +35,10 @@ export function CheckoutPaymentCard(props: Props) {
     brand ||
     t("creditCard");
   return (
-    <div className="space-y-6" data-checkout-payment-card>
-      <fieldset
-        disabled={blocked}
-        aria-labelledby={`${groupId}-title`}
-        className="min-w-0 rounded-[16px] border-2 border-[var(--checkout-heading,var(--text))] bg-[var(--surface)] text-[var(--text)]"
-      >
+    <div className="space-y-5" data-checkout-payment-card>
+      {props.wallets}
+      {methods.length > 0 && <fieldset disabled={blocked} className="min-w-0 space-y-2">
         <legend className="sr-only">{t("savedCardsTitle")}</legend>
-        <div className="flex items-center justify-between gap-3 px-5 pb-4 pt-5 sm:px-6 sm:pt-6">
-          <p
-            id={`${groupId}-title`}
-            className="font-semibold text-[var(--checkout-heading,var(--text))]"
-          >
-            {t("savedCardsTitle")}
-          </p>
-          <CreditCardIcon className="h-6 w-6 shrink-0" aria-hidden="true" />
-        </div>
-        <div className="space-y-2 px-3 pb-5 sm:px-4 sm:pb-6">
           {methods.map((method) => {
             const selected = selectedId === method.id;
             const radioId = `${groupId}-${method.id}`;
@@ -130,12 +116,7 @@ export function CheckoutPaymentCard(props: Props) {
               className="mt-1 h-4 w-4 shrink-0 accent-[var(--text)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--brand)]"
             />
             <span className="min-w-0 text-sm leading-relaxed">
-              <span className="block font-medium">{t("useNewCard")}</span>
-              {selectedId === null && !props.children && (
-                <span className="mt-1 block max-w-prose text-xs text-[var(--text-muted)]">
-                  {t("hostedCardEntryHelp")}
-                </span>
-              )}
+              {t("useNewCard")}
             </span>
           </label>
           {props.removalError && (
@@ -143,11 +124,42 @@ export function CheckoutPaymentCard(props: Props) {
               {t("savedCardRemoveError")}
             </p>
           )}
-          {selectedId === null && props.children}
-        </div>
-      </fieldset>
-      {props.accountSection}
-      {props.preferencesSection}
+      </fieldset>}
+      {selectedId === null && <>
+        {props.children ?? (!hostedSignup && (
+          <p className="max-w-prose text-sm text-[var(--text-muted)]">{t("hostedCardEntryHelp")}</p>
+        ))}
+        {saveConsent && (
+          <div className="space-y-1.5">
+            <label className={`flex items-start gap-3 py-2 text-sm leading-relaxed ${blocked || saveConsent.disabled ? "cursor-not-allowed" : "cursor-pointer"}`}>
+              <CreditCardIcon className="mt-0.5 h-5 w-5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+              <span className="min-w-0 flex-1">
+                <span id={`${groupId}-save-label`} className="block font-medium">{t("saveCardForLater")}</span>
+                <span id={`${groupId}-save-help`} className="mt-0.5 block text-xs text-[var(--text-muted)]">
+                  {t(saveConsent.hosted ? "hostedSaveCardHelp" : "savedCardSecurityNote")}
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                data-save-card
+                checked={saveConsent.checked}
+                disabled={blocked || saveConsent.disabled}
+                onChange={event => saveConsent.onChange(event.target.checked)}
+                aria-labelledby={`${groupId}-save-label`}
+                aria-describedby={`${groupId}-save-help${hostedSignup ? ` ${groupId}-hosted-signup` : ""}`}
+                className="h-5 w-5 shrink-0 self-center accent-[var(--text)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--brand)]"
+              />
+            </label>
+            <div aria-live="polite">
+              {hostedSignup && (
+                <p id={`${groupId}-hosted-signup`} role="note" className="max-w-prose ps-8 text-xs text-[var(--text-muted)]">
+                  {t("hostedSignupConsentHelp")}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+      </>}
       <p className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
         <LockClosedIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
         {t("paymentSecureNote")}

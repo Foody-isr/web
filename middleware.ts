@@ -90,6 +90,8 @@ function publicContext(request: NextRequest, slug: string | null) {
   return { request: { headers } };
 }
 
+const storefrontPaymentRoute = /^\/order\/(?:payment|confirmation)\/\d+$/;
+
 /**
  * Routes that live outside /r/[restaurantId]/ and take their context from
  * query params. They must resolve to their own pages, never be rewritten.
@@ -99,6 +101,7 @@ function isStandaloneRoute(pathname: string): boolean {
     pathname.startsWith('/order/checkout') ||
     pathname.startsWith('/order/cart') ||
     pathname.startsWith('/order/confirmation') ||
+    storefrontPaymentRoute.test(pathname) ||
     pathname.startsWith('/order/receipt') ||
     pathname.startsWith('/order/tracking') ||
     pathname.startsWith('/orders') ||
@@ -134,6 +137,10 @@ export async function middleware(request: NextRequest) {
       // robots.txt / sitemap.xml render for this host — never rewritten, but
       // they still need the slug to describe the right restaurant.
       if (isSiteFilePath(pathname)) {
+        return NextResponse.next(publicContext(request, slug));
+      }
+      // The clean /orders route is cross-restaurant. Keep this history in its storefront layout.
+      if (pathname === `/r/${slug}/orders`) {
         return NextResponse.next(publicContext(request, slug));
       }
       // If path contains /r/slug, redirect to clean URL (e.g. /r/mamie-tlv/order → /order)
@@ -183,7 +190,7 @@ export async function middleware(request: NextRequest) {
   if (isRestaurantSubdomain(host)) {
     const slug = host.split('.')[0];
 
-    if (isSiteFilePath(pathname)) {
+    if (isSiteFilePath(pathname) || storefrontPaymentRoute.test(pathname)) {
       return NextResponse.next(publicContext(request, slug));
     }
 
@@ -206,5 +213,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|logo|sw.js).*)'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|logo|sw.js|\\.well-known/apple-developer-merchantid-domain-association).*)'],
 };

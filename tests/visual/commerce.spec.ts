@@ -11,10 +11,12 @@ const item = {
   available: true,
 };
 
+const creditCardLabel = { fr: "Carte bancaire", en: "Credit Card", he: "כרטיס אשראי" };
+
 for (const [locale, width] of [["fr", 1280], ["fr", 390], ["he", 320]] as const) {
   test.describe(`customer sign-in dialog · ${locale} · ${width}`, () => {
     test.use({ viewport: { width, height: 900 }, isMobile: width < 500, hasTouch: width < 500 });
-    test("keeps Google's light frame aligned, resizes and focuses the email code", async ({ page }, testInfo) => {
+    test("keeps Google's light frame aligned and uses email/password without sign-in codes", async ({ page }, testInfo) => {
       await mockCommerce(page, locale, { dark: true, currency: "ILS" });
       await page.addInitScript(() => {
         window.google = { accounts: { id: {
@@ -29,22 +31,29 @@ for (const [locale, width] of [["fr", 1280], ["fr", 390], ["he", 320]] as const)
           },
         } } };
       });
-      await page.route("**/api/customer-auth/email/code", route => route.fulfill({ status: 202, json: { verification_required: true } }));
+      let passwordRequest: unknown;
+      await page.route("**/api/customer-auth/email/login", route => { passwordRequest = route.request().postDataJSON(); return route.fulfill({ status: 401, json: {} }); });
       await page.goto("/order/checkout?restaurantId=9001&orderType=pickup");
       // A wide RTL page behind a native dialog must not enlarge the auth sheet.
       if (locale === "he") {
-        await page.evaluate(() => {
+        const contentWidth = await page.evaluate(() => {
           const wideContent = document.createElement("div");
           wideContent.style.cssText = "width:427px;height:1px";
           document.body.appendChild(wideContent);
+          return wideContent.getBoundingClientRect().width;
         });
-        expect(await page.evaluate(() => innerWidth)).toBeGreaterThan(width);
+        expect(contentWidth).toBeGreaterThan(width);
       }
       const previousRootOverflow = await page.evaluate(() => document.documentElement.style.overflow);
       const trigger = page.locator("[data-checkout-sign-in] button");
       await trigger.click();
       const dialog = page.getByRole("dialog");
       const email = dialog.locator('input[type="email"]');
+      const dialogSubmit = dialog.locator('button[type="submit"]');
+      const checkoutSubmit = page.locator(".commerce-confirm-action button");
+      for (const property of ["font-family", "background-color", "color", "border-radius"]) {
+        await expect(dialogSubmit).toHaveCSS(property, await checkoutSubmit.evaluate((node, name) => getComputedStyle(node).getPropertyValue(name), property));
+      }
       const google = dialog.locator("[data-google-sign-in]");
       const frame = google.locator("iframe");
       await expect(frame).toHaveCount(1);
@@ -64,8 +73,11 @@ for (const [locale, width] of [["fr", 1280], ["fr", 390], ["he", 320]] as const)
       await expect.poll(async () => Math.abs((await options()).width - (await email.boundingBox())!.width)).toBeLessThanOrEqual(1);
       await expect(frame).toHaveCount(1);
       await email.fill("guest@example.invalid");
+      await dialog.locator('input[type="password"]').fill("synthetic-password-for-tests");
       await dialog.locator('button[type="submit"]').click();
-      await expect(dialog.locator('input[autocomplete="one-time-code"]')).toBeFocused();
+      await expect(dialog.getByRole("alert")).toBeVisible();
+      expect(passwordRequest).toEqual({ email: "guest@example.invalid", password: "synthetic-password-for-tests" });
+      await expect(dialog.locator('input[autocomplete="one-time-code"]')).toHaveCount(0);
       await page.keyboard.press("Escape");
       await expect(dialog).toHaveCount(0);
       await expect(trigger).toBeFocused();
@@ -73,6 +85,106 @@ for (const [locale, width] of [["fr", 1280], ["fr", 390], ["he", 320]] as const)
     });
   });
 }
+
+for (const [locale, width] of [["fr", 1280], ["fr", 390], ["he", 320]] as const) {
+  test.describe(`customer social sign-in · ${locale} · ${width}`, () => {
+    test.use({ viewport: { width, height: 900 }, isMobile: width < 500, hasTouch: width < 500 });
+    for (const provider of ["facebook", "apple"] as const) {
+      test(`opens a ${provider} session through the browser-bound gateway`, async ({ page, context }, testInfo) => {
+        await mockCommerce(page, locale, { dark: true, currency: "ILS" });
+        await page.route("**/api/customer-auth/**", route => {
+          const path = new URL(route.request().url()).pathname;
+          return /\/(providers|facebook|apple)$|\/social\//.test(path) ? route.continue() : route.fallback();
+        });
+        await page.addInitScript(() => {
+          window.google = { accounts: { id: { initialize() {}, renderButton(host: HTMLElement) { const button = document.createElement("button"); button.type="button"; button.textContent=localStorage.getItem("foody-locale") === "he" ? "להמשיך עם Google" : "Continuer avec Google"; button.style.cssText="height:44px;width:100%;border:1px solid #dadce0;border-radius:4px;background:white;color:#3c4043;font:500 14px Arial"; host.append(button); } } } };
+          window.FB = { init() {}, login(callback) { callback({ authResponse: { accessToken: "synthetic-facebook-token" } }); } };
+          let state = "", nonce = "";
+          window.AppleID = { auth: { init(options) { state = options.state; nonce = options.nonce; }, async signIn() { return { authorization: { state, code: `synthetic-apple-${nonce}` }, user: { name: { firstName: "Demo", lastName: "Apple" } } }; } } };
+        });
+        await page.goto("/order/checkout?restaurantId=9001&orderType=pickup");
+        await page.locator("[data-checkout-sign-in] button").click();
+        const dialog = page.getByRole("dialog");
+        await expect(dialog.locator('[data-social-provider="facebook"]')).toBeEnabled();
+        await expect(dialog.locator('[data-social-provider="apple"]')).toBeEnabled();
+        await expect(dialog.locator('input[type="email"]')).toBeVisible();
+        await expect(dialog.locator('input[type="password"]')).toBeVisible();
+        await expect(dialog.locator('input[autocomplete="one-time-code"]')).toHaveCount(0);
+        const bounds = (await dialog.locator("section").boundingBox())!;
+        expect(bounds.x).toBeGreaterThanOrEqual(-1); expect(bounds.x + bounds.width).toBeLessThanOrEqual(width + 1);
+        await dialog.locator("section").screenshot({ path: testInfo.outputPath("social-methods.png") });
+        const flowName = `foody_customer_oauth_${provider}`;
+        const pendingFlow = (await context.cookies()).find(cookie => cookie.name === flowName);
+        expect(pendingFlow?.value).toBeTruthy();
+        const response = page.waitForResponse(r => new URL(r.url()).pathname.endsWith(`/customer-auth/${provider}`) && r.request().method() === "POST");
+        await dialog.locator(`[data-social-provider="${provider}"]`).click();
+        const exchange = await response; expect(exchange.status()).toBe(200); expect(await exchange.json()).not.toHaveProperty("token");
+        await expect(dialog).toHaveCount(0);
+        const cookie = (await context.cookies()).find(cookie => cookie.name === "foody_customer_session");
+        expect(cookie?.httpOnly).toBe(true);
+        const nextFlow = (await context.cookies()).find(cookie => cookie.name === flowName);
+        expect(nextFlow?.value).not.toBe(pendingFlow?.value);
+      });
+    }
+  });
+}
+
+test("customer social sign-in cancellation preserves password and fits an open mobile keyboard", async ({ page, context }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockCommerce(page, "fr", { dark: true, currency: "ILS" });
+  await page.route("**/api/customer-auth/**", route => /\/(providers|facebook|apple)$|\/social\//.test(new URL(route.request().url()).pathname) ? route.continue() : route.fallback());
+  await page.addInitScript(() => {
+    window.google = { accounts: { id: { initialize() {}, renderButton(host: HTMLElement) { const b=document.createElement("button");b.type="button";b.textContent="Google fixture";host.append(b); } } } };
+    window.FB = { init() {}, login(callback) { callback({}); } };
+    window.AppleID = { auth: { init() {}, signIn() { return Promise.reject({ error: "popup_closed_by_user" }); } } };
+  });
+  await page.goto("/order/checkout?restaurantId=9001&orderType=pickup");
+  await page.locator("[data-checkout-sign-in] button").click();
+  const dialog = page.getByRole("dialog");
+  const password = dialog.locator('input[type="password"]');
+  await password.fill("synthetic-password-draft");
+  for (const provider of ["facebook", "apple"]) {
+    await dialog.locator(`[data-social-provider="${provider}"]`).click();
+    await expect(dialog.locator(`[data-social-provider="${provider}"]`)).toBeEnabled();
+    await expect(password).toHaveValue("synthetic-password-draft");
+  }
+  await password.focus();
+  await page.evaluate(() => {
+    Object.defineProperty(window.visualViewport!, "height", { configurable: true, value: 360 });
+    window.visualViewport!.dispatchEvent(new Event("resize"));
+  });
+  await expect.poll(async () => Math.round((await dialog.boundingBox())!.height)).toBeLessThanOrEqual(360);
+  const bounds = (await password.boundingBox())!;
+  expect(bounds.y).toBeGreaterThanOrEqual(0); expect(bounds.y + bounds.height).toBeLessThanOrEqual(360);
+  expect((await context.cookies()).some(cookie => cookie.name === "foody_customer_session")).toBe(false);
+});
+
+test("customer social sign-in hides unconfigured methods and retains Google and password", async ({ page }) => {
+  await mockCommerce(page, "fr", { currency: "ILS" });
+  await page.addInitScript(() => { window.google = { accounts: { id: { initialize() {}, renderButton(host: HTMLElement) { const b=document.createElement("button");b.type="button";b.textContent="Google fixture";host.append(b); } } } }; });
+  await page.goto("/order/checkout?restaurantId=9001&orderType=pickup");
+  await page.locator("[data-checkout-sign-in] button").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.locator("[data-google-sign-in]")).toBeVisible();
+  await expect(dialog.locator("[data-social-provider]")).toHaveCount(0);
+  await expect(dialog.locator('input[type="password"]')).toBeVisible();
+  await expect(dialog.locator('input[autocomplete="one-time-code"]')).toHaveCount(0);
+});
+
+test("customer social sign-in gateway rejects missing, replayed and foreign state", async ({ page, context, baseURL }) => {
+  await page.goto("/r/49005/order?lang=fr");
+  const endpoint = `${baseURL}/api/customer-auth`;
+  let response = await context.request.post(`${endpoint}/apple`, { data: { state: "a".repeat(64), code: "synthetic-code" } });
+  expect(response.status()).toBe(403);
+  response = await context.request.post(`${endpoint}/social/apple/start`, { headers: { Origin: "https://unrelated.example.invalid", "Sec-Fetch-Site": "cross-site" } });
+  expect(response.status()).toBe(403);
+  response = await context.request.post(`${endpoint}/social/apple/start`); expect(response.status()).toBe(200);
+  const flow = await response.json();
+  response = await context.request.post(`${endpoint}/apple`, { data: { state: "b".repeat(64), code: `synthetic-apple-${flow.nonce}` } }); expect(response.status()).toBe(403);
+  response = await context.request.post(`${endpoint}/apple`, { data: { state: flow.state, nonce: "attacker-supplied-nonce", code: `synthetic-apple-${flow.nonce}`, name: "Demo Apple" } });
+  expect(response.status()).toBe(200); expect(await response.json()).not.toHaveProperty("token");
+  response = await context.request.post(`${endpoint}/apple`, { data: { state: flow.state, code: `synthetic-apple-${flow.nonce}` } }); expect(response.status()).toBe(403);
+});
 
 for (const [provider, signIn, width] of [["sumit", "email", 390], ["verifone", "email", 1280], ["sumit", "google", 1280], ["verifone", "google", 390]] as const) {
   test(`customer account enrollment keeps delivery details, saves a card by consent and reorders in one click · ${provider} · ${signIn}`, async ({ page, baseURL }, testInfo) => {
@@ -113,7 +225,7 @@ for (const [provider, signIn, width] of [["sumit", "email", 390], ["verifone", "
       enabled: true, hosted_signup_enabled: provider === "verifone", direct_card_enabled: false,
       methods: cardSaved ? [{ id: 7, provider, card_last_four: "1111", expiry_month: 12, expiry_year: 2031, expired: false, available: true }] : [],
     } }));
-    await page.route("**/api/customer-api/payment-capabilities?**", route => route.fulfill({ json: { enabled: true, hosted_signup_enabled: provider === "verifone", direct_card_enabled: false } }));
+    await page.route("**/api/customer-api/payment-capabilities?**", route => route.fulfill({ json: { enabled: true, hosted_signup_enabled: provider === "verifone", verifone_card_flow: provider === "verifone" ? "hosted" : undefined, direct_card_enabled: false } }));
     await page.route("**/api/v1/public/address-autocomplete?**", route => route.fulfill({ json: { suggestions: [suggestion] } }));
     await page.route("**/api/customer-api/orders?**", route => {
       const input = route.request().postDataJSON();
@@ -127,23 +239,18 @@ for (const [provider, signIn, width] of [["sumit", "email", 390], ["verifone", "
       return route.fulfill({ status: 201, json: { order: { id: 100, receipt_token: "synthetic-receipt" } } });
     });
     await page.route("https://checkout.synthetic.invalid/**", route => {
-      hostedVisits++; cardSaved = true; if (provider === "sumit") charges++;
-      const target = `${baseURL}/r/9001/payment/${provider === "sumit" ? "success" : "signup"}?orderId=99&t=synthetic-receipt`;
+      hostedVisits++; cardSaved = true; charges++;
+      const target = `${baseURL}/r/9001/payment/success?orderId=99&t=synthetic-receipt`;
       return route.fulfill({ contentType: "text/html", body: `<script>location.replace(${JSON.stringify(target)})</script>` });
     });
-    await page.route("**/api/customer-api/orders/99/payment/signup/confirm?**", route => route.fulfill({ json: { completed: false, ready: true, identity_required: false, payment_method_token_id: 7, amount_minor: 2400, currency_code: "ILS" } }));
     await page.route("**/api/customer-api/orders/*/payment/saved-method?**", route => { charges++; return route.fulfill({ json: { completed: true } }); });
     await page.route("**/api/v1/public/orders/*?**", route => route.fulfill({ json: { order: { id: Number(new URL(route.request().url()).pathname.split('/').at(-1)), order_type: "delivery", payment_status: "paid", order_status: "accepted", payment_method: "pay_now", total_amount: 24, currency: "ILS", receipt_token: "synthetic-receipt", items: [] } } }));
     await page.route("**/order/confirmation/*?**", route => route.fulfill({ contentType: "text/html", body: "<main>Synthetic paid confirmation</main>" }));
     await page.goto("/order/checkout?restaurantId=9001&orderType=delivery");
     const name = page.locator('#checkout-details input[type="text"]').first();
     await name.fill("Entered Guest"); await page.locator('input[type="tel"]').fill("500000000");
-    await page.locator("button.commerce-fulfillment-row:visible").first().click();
-    const fulfillment = page.locator(".website-fulfillment-dialog[open]");
-    await expect(fulfillment).not.toContainText("Facultatif");
-    await fulfillment.getByRole("combobox").fill("1 Validation Street");
-    await fulfillment.getByRole("option").click(); await fulfillment.locator(".website-view-menu").click();
-    await expect(fulfillment).toHaveCount(0);
+    await page.getByRole("combobox", {name: "Adresse de livraison", exact:true}).fill("1 Validation Street");
+    await page.getByRole("option", {name: /1 Validation Street/}).click();
     await page.locator("#checkout-floor").fill("3"); await page.locator("#checkout-apartment").fill("7");
     await page.locator("#checkout-entry-code").fill("001-test"); await page.locator("#checkout-delivery-notes").fill("Ring once");
     await expect(page.locator("#checkout-floor")).toHaveValue("3");
@@ -181,6 +288,87 @@ for (const [provider, signIn, width] of [["sumit", "email", 390], ["verifone", "
   });
 }
 
+for (const [locale, width] of [["fr", 1280], ["he", 320]] as const) {
+  test(`customer inline enrollment aligns all buttons and starts Google from one click · ${locale}`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 });
+    await mockCommerce(page, locale, { dark: locale === "he", currency: "ILS" });
+    await page.route("**/api/customer-auth/providers", route => route.fulfill({ json: {
+      google_oauth_popup: true,
+      facebook: { app_id: "12345", api_version: "v24.0" },
+      apple: { client_id: "test.foody.web", redirect_uri: "https://app.example.invalid/" },
+    } }));
+    await page.route("**/api/customer-auth/social/*/start", route => route.fulfill({
+      json: { state: "synthetic-state", nonce: "synthetic-nonce" },
+    }));
+    const account = { id: 900, name: "Demo Guest", email: "guest@example.invalid" };
+    let signedIn = false;
+    await page.route("**/api/customer-auth/google/code", route => {
+      expect(route.request().postDataJSON()).toEqual({ code: "synthetic-google-code" });
+      expect(route.request().headers()["x-requested-with"]).toBe("XMLHttpRequest");
+      signedIn = true;
+      return route.fulfill({ json: { account } });
+    });
+    await page.route("**/api/customer-auth/session", route => route.fulfill({
+      status: signedIn ? 200 : 401,
+      json: signedIn ? { account } : {},
+    }));
+    await page.addInitScript(() => {
+      window.google = { accounts: { oauth2: {
+        initCodeClient(options: { callback: (response: { code: string }) => void }) {
+          return { requestCode() { options.callback({ code: "synthetic-google-code" }); } };
+        },
+      } } };
+      window.FB = { init() {}, login() {} };
+      window.AppleID = { auth: { init() {}, async signIn() { throw new Error("unused in this test"); } } };
+    });
+
+    await page.goto("/order/checkout?restaurantId=9001&orderType=pickup");
+    const enrollment = page.locator("[data-checkout-account]");
+    const google = enrollment.locator('[data-social-provider="google"]');
+    const nativeChoices = [
+      google,
+      enrollment.locator('[data-social-provider="facebook"]'),
+      enrollment.locator('[data-social-provider="apple"]'),
+      enrollment.getByRole("button", { name: locale === "fr" ? "Continuer avec l’e-mail" : "המשך עם אימייל" }),
+    ];
+    for (const choice of nativeChoices) await expect(choice).toBeEnabled();
+    await expect(enrollment.locator("iframe")).toHaveCount(0);
+    for (const provider of ["google", "apple"]) {
+      const logo = enrollment.locator(`[data-social-provider="${provider}"] img`);
+      await expect.poll(() => logo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+    }
+    const theme = await page.locator(".commerce-confirm-action button").evaluate(node => {
+      const style = getComputedStyle(node);
+      return { fontFamily: style.fontFamily, borderRadius: style.borderRadius };
+    });
+    const layouts = await enrollment.locator("button.customer-auth-choice").evaluateAll(choices => choices.map(button => {
+      const { x, y, height, width } = button.getBoundingClientRect();
+      return { x, y, height, width, icon: button.querySelector("img, svg")!.getBoundingClientRect().x };
+    }));
+    for (const [index, choice] of nativeChoices.entries()) {
+      const box = layouts[index];
+      const previous = layouts[index - 1];
+      if (previous) {
+        expect(Math.abs(box.x - previous.x)).toBeLessThanOrEqual(1);
+        expect(Math.abs(box.width - previous.width)).toBeLessThanOrEqual(1);
+        expect(Math.abs(box.height - previous.height)).toBeLessThanOrEqual(1);
+        expect(Math.abs(box.y - previous.y - previous.height - 12)).toBeLessThanOrEqual(1);
+        expect(Math.abs(box.icon - previous.icon)).toBeLessThanOrEqual(1);
+      }
+      await expect(choice).toHaveCSS("font-family", theme.fontFamily);
+      await expect(choice).toHaveCSS("border-radius", theme.borderRadius);
+      await expect(choice).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect(choice).toHaveCSS("color", await google.evaluate(node => getComputedStyle(node).color));
+    }
+    await enrollment.screenshot({ path: testInfo.outputPath("checkout-account-buttons.png") });
+    await page.locator('#checkout-details input[type="text"]').first().fill("Guest draft");
+    await google.click();
+    await expect(page.locator("[data-checkout-account-ready]")).toBeVisible();
+    await expect(page.locator('#checkout-details input[type="text"]').first()).toHaveValue("Guest draft");
+    expect(signedIn).toBe(true);
+  });
+}
+
 for (const [locale, width] of [["fr", 1280], ["fr", 390], ["he", 320]] as const) {
   test(`customer inline enrollment validates locally, keeps a failed draft and allows guest checkout · ${locale} · ${width}`, async ({ page }, testInfo) => {
     await mockCommerce(page, locale, { currency: "ILS" });
@@ -201,14 +389,15 @@ for (const [locale, width] of [["fr", 1280], ["fr", 390], ["he", 320]] as const)
     await page.locator('#checkout-details input[type="text"]').first().fill("Entered Guest");
     await page.locator('input[type="tel"]').fill("500000000");
     const enrollment = page.locator("[data-checkout-account]");
-    await enrollment.locator('button[aria-expanded="false"]').click();
+    const emailChoice = enrollment.locator('button[aria-expanded="false"]');
+    await emailChoice.click();
     await expect(page.locator("dialog[open]")).toHaveCount(0);
     const email = enrollment.locator('input[type="email"]');
     const password = enrollment.locator('input[autocomplete="new-password"]');
     await expect(email).toBeFocused();
     await expect(email).toHaveAttribute("form", "checkout-details");
     await expect(password).toHaveAttribute("form", "checkout-details");
-    await expect(enrollment.locator("[data-save-card]")).not.toBeChecked();
+    await expect(page.locator("[data-checkout-payment-card] [data-save-card]")).not.toBeChecked();
     await email.fill("invalid-email"); await password.fill("short");
     const pay = page.locator(".commerce-confirm-action button");
     await pay.click(); expect(signups).toBe(0); expect(orders).toBe(0);
@@ -222,6 +411,7 @@ for (const [locale, width] of [["fr", 1280], ["fr", 390], ["he", 320]] as const)
     expect(signups).toBe(1); expect(orders).toBe(0); expect(otps).toBe(0);
     await enrollment.getByRole("button", { name: locale === "fr" ? "Continuer sans créer de compte" : "להמשיך ללא יצירת חשבון" }).click();
     await expect(password).toHaveCount(0);
+    await expect(emailChoice).toBeFocused();
     await pay.click(); await expect.poll(() => orders).toBe(1);
     expect(signups).toBe(1); expect(otps).toBe(0);
     const storage = await page.evaluate(() => JSON.stringify({ local: { ...localStorage }, session: { ...sessionStorage } }));
@@ -242,7 +432,7 @@ test("customer inline enrollment preserves card consent if provider availability
   const enrollment = page.locator("[data-checkout-account]");
   await enrollment.locator('button[aria-expanded="false"]').click();
   await enrollment.locator('input[type="email"]').fill("guest@example.invalid"); await enrollment.locator('input[type="password"]').fill("synthetic-checkout-password");
-  await enrollment.locator("[data-save-card]").check(); await page.locator(".commerce-confirm-action button").click();
+  await page.locator("[data-checkout-payment-card] [data-save-card]").check(); await page.locator(".commerce-confirm-action button").click();
   await expect(page.getByRole("alert").filter({ hasText: "Saving this card is unavailable" })).toBeVisible();
   expect(orders).toBe(0);
   await expect(page.locator("[data-save-card]")).toBeChecked();
@@ -562,7 +752,8 @@ for (const [provider, locale, width, remember] of [["sumit", "fr", 390, false], 
     await panel.locator('input[value="new"]').check();
     await expect(card).not.toBeChecked();
     await expect(details).toHaveCount(0);
-    await expect(page.locator("[data-checkout-preferences] [role=status]")).toBeVisible();
+    await expect(page.getByText(locale === "he" ? "הפרטים שלך שמורים בחשבון." : "Vos coordonnées sont enregistrées dans votre compte.")).toBeVisible();
+    await expect(page.locator("[data-checkout-preferences]")).toHaveCount(0);
     await card.check();
     await page.locator("[data-edit-checkout-details]").click();
     await floor.fill("9");
@@ -635,14 +826,15 @@ for (const scenario of [
   { locale: "en", width: 1280, dark: false },
   { locale: "fr", width: 390, dark: false },
   { locale: "he", width: 320, dark: true },
-  // Bella Italia's theme: large site radii must not reshape the payment panel.
+  // Check the restaurant palette alongside light and dark defaults.
   { locale: "fr", width: 1280, themeId: "garden-fresh", pairingId: "modern-sans" },
   { locale: "fr", width: 390, themeId: "garden-fresh", pairingId: "modern-sans" },
   { locale: "he", width: 320, themeId: "garden-fresh", pairingId: "modern-sans" },
 ]) {
   test(`saved-card panel · ${scenario.locale} · ${scenario.width}${scenario.themeId ? ` · ${scenario.themeId}` : ""}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: scenario.width, height: 900 });
-    await mockCommerce(page, scenario.locale, { ...scenario, currency: "ILS" });
+    const restaurantId = scenario.themeId ? "9002" : "9001";
+    await mockCommerce(page, scenario.locale, { ...scenario, restaurantId, currency: "ILS" });
     await page.route("**/api/customer-auth/**", (route) => route.fulfill({ json: { account: { id: 41, name: "Demo Guest", email: "test@example.com" } } }));
     await page.route("**/api/customer-api/payment-methods?**", (route) => route.fulfill({ json: {
       enabled: true, identity_required: false, hosted_signup_enabled: true, direct_card_enabled: false,
@@ -665,7 +857,7 @@ for (const scenario of [
       expect(route.request().postDataJSON()).toEqual({ payment_method_token_id: 7 });
       return route.fulfill({ json: { completed: true } });
     });
-    await page.goto("/order/checkout?restaurantId=9001&orderType=pickup");
+    await page.goto(`/order/checkout?restaurantId=${restaurantId}&orderType=pickup`);
     const panel = page.locator("[data-checkout-payment-card]");
     const saved = panel.locator('input[type="radio"][value="7"]');
     await expect(saved).toBeVisible();
@@ -673,24 +865,22 @@ for (const scenario of [
     await panel.locator('input[value="new"]').check();
     await expect(panel.locator('input[value="8"]')).toBeDisabled();
     await expect(panel.locator("[data-save-card]")).not.toBeChecked();
-    await expect(panel.locator('fieldset')).toHaveCSS("border-radius", "16px");
+    await expect(panel.locator('fieldset')).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(panel.locator('label:has(input[value="new"])')).toHaveCSS("border-radius", "10px");
-    await expect(panel.locator("[data-checkout-preferences] > div")).toHaveCSS("border-radius", "10px");
     await panel.locator("[data-save-card]").check();
     await expect(panel.getByRole("note")).toContainText("Verifone");
-    await expect(panel.getByRole("note")).toContainText(/1[.,]00/);
+    await expect(panel.getByRole("note")).toContainText(/No separate registration payment|Aucun paiement d’enregistrement séparé|ללא תשלום נפרד/);
     await expect(panel.locator('[data-card-field]')).toHaveCount(0);
     await panel.screenshot({ path: testInfo.outputPath("payment-new-card.png") });
     await saved.check();
     await expect(panel.locator("[data-save-card]")).toHaveCount(0);
     await expect(page.locator("#saved-card-identity")).toHaveCount(0);
-    const selectedCard = panel.locator('fieldset > div > div:has(input[value="7"])');
+    const selectedCard = panel.locator('fieldset > div:has(input[value="7"])');
     await expect(selectedCard).toHaveCSS("border-radius", "10px");
     await expect(panel.locator('label:has(input[value="7"]) > span[aria-hidden="true"]')).toHaveCSS("border-radius", "4px");
     if (scenario.themeId === "garden-fresh") {
       // Verify the real palette/radius tokens are applied, not a neutral fixture.
       await expect(panel).toHaveCSS("--radius-xl", "32px");
-      await expect(panel.locator('fieldset')).toHaveCSS("background-color", "rgb(255, 255, 255)");
       await expect(selectedCard).toHaveCSS("background-color", "rgb(234, 243, 229)");
       await expect(panel.locator('fieldset')).toHaveCSS("color", "rgb(31, 58, 32)");
     }
@@ -710,7 +900,7 @@ for (const scenario of [
     await expect(saved).toBeEnabled();
     expect(charges).toBe(0);
     await page.locator('form input[type="text"]').first().fill("Demo Guest");
-    await page.locator('input[type="tel"]').fill("501234567");
+    await page.locator('input[type="tel"]').pressSequentially("502345678");
     await page.locator(".commerce-confirm-action button").click();
     await expect(page).toHaveURL(/payment\/success\?orderId=99/);
     expect(charges).toBe(1);
@@ -718,26 +908,146 @@ for (const scenario of [
   });
 }
 
-for (const [locale, pinned] of [["en", false], ["he", false], ["en", true]] as const) {
-  test(`direct saved-card capture encrypts before sending · ${locale}${pinned ? " · K1571" : ""}`, async ({ page }, testInfo) => {
+for (const [locale, width] of [["fr", 1280], ["he", 320]] as const) {
+  test(`Verifone.js checkout places save consent after the inline card fields · ${locale}`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 });
+    await mockCommerce(page, locale, { currency: "ILS", dark: true });
+    const profile = { ...compactProfile, name: "Demo Guest", phone: "+972502345678" };
+    await page.route("**/api/customer-auth/**", route => route.fulfill({ json: { account: { id: 41, name: profile.name, email: "guest@example.invalid" } } }));
+    await page.route("**/api/customer-api/me/checkout-profile?**", route => route.fulfill({ json: { profile } }));
+    const capabilities = { enabled: true, hosted_signup_enabled: true, direct_card_enabled: true };
+    await page.route("**/api/customer-api/payment-capabilities?**", route => route.fulfill({ json: capabilities }));
+    await page.route("**/api/customer-api/payment-methods?**", route => route.fulfill({ json: { ...capabilities, methods: [] } }));
+    if (locale === "fr") {
+      await page.route("**/api/customer-api/orders?**", route => {
+        const payload = route.request().postDataJSON();
+        expect(payload.save_card).toBe(true);
+        expect(payload).not.toHaveProperty("direct_card");
+        expect(payload).not.toHaveProperty("encrypted_card");
+        return route.fulfill({ status: 201, json: {
+          order: { id: 99, receipt_token: "synthetic-receipt" },
+          payment_url: "https://checkout.synthetic.invalid/fixture",
+        } });
+      });
+      await page.route("https://checkout.synthetic.invalid/fixture", route => route.fulfill({ contentType: "text/html", body: "<main>Simulated Verifone checkout</main>" }));
+    }
+
+    await page.goto("/order/checkout?restaurantId=9001&orderType=pickup");
+    const payment = page.locator(".commerce-payment");
+    const fields = payment.getByRole("group", { name: creditCardLabel[locale], exact: true });
+    const identity = fields.locator('[data-card-field="identity"]');
+    const consent = payment.getByRole("checkbox", {
+      name: locale === "fr" ? "Enregistrer cette carte pour payer plus vite" : "שמירת הכרטיס לתשלום מהיר בפעם הבאה",
+    });
+    await expect(fields).toBeVisible();
+    await expect(fields).not.toContainText(/Verifone/);
+    await expect(payment.locator("button[aria-expanded]")).toHaveCount(0);
+    await expect(fields).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(consent).not.toBeChecked();
+    const fieldBox = (await identity.boundingBox())!;
+    const consentBox = (await consent.boundingBox())!;
+    const consentRow = (await payment.locator("label:has([data-save-card])").boundingBox())!;
+    const gap = consentRow.y - fieldBox.y - fieldBox.height;
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThan(32);
+    const consentEdge = locale === "he" ? consentBox.x : consentBox.x + consentBox.width;
+    const fieldEdge = locale === "he" ? fieldBox.x : fieldBox.x + fieldBox.width;
+    expect(Math.abs(consentEdge - fieldEdge)).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await payment.screenshot({ path: testInfo.outputPath("inline-card-consent.png") });
+
+    await identity.fill("000000000");
+    await page.keyboard.press("Tab");
+    await expect(consent).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(consent).toBeFocused();
+    await expect(consent).toBeChecked();
+    await expect(fields).toHaveCount(0);
+    await expect(payment.getByRole("note")).toContainText("Verifone");
+    await page.keyboard.press("Space");
+    await expect(identity).toHaveValue("");
+    await expect(payment.getByRole("note")).toHaveCount(0);
+    if (locale === "fr") {
+      await consent.check();
+      await page.locator(".commerce-confirm-action button").click();
+      await expect(page.getByText("Simulated Verifone checkout")).toBeVisible();
+    }
+  });
+}
+
+test("Verifone.js checkout rechecks a restaurant's card flow before creating an order", async ({ page }) => {
+  await mockCommerce(page, "fr", { currency: "ILS" });
+  let mode: "hosted" | "integrated" = "hosted";
+  let capabilitiesAvailable = false;
+  let orders = 0;
+  await page.route("**/api/customer-api/payment-capabilities?**", route => route.fulfill(capabilitiesAvailable ? { json: {
+    enabled: false, hosted_signup_enabled: false, verifone_card_flow: mode, direct_card_enabled: mode === "integrated",
+  } } : { status: 503, json: {} }));
+  await page.route("**/api/customer-api/orders?**", route => {
+    orders++;
+    expect(route.request().postDataJSON()).not.toHaveProperty("direct_card");
+    return route.fulfill({ status: 201, json: { order: { id: 99 }, payment_url: "https://checkout.synthetic.invalid/card" } });
+  });
+  await page.route("https://checkout.synthetic.invalid/card", route => route.fulfill({ contentType: "text/html", body: "<main>Hosted card entry</main>" }));
+  await page.goto("/order/checkout?restaurantId=9001&orderType=pickup");
+  await page.locator('form input[type="text"]').first().fill("Demo Guest");
+  await page.locator('input[type="tel"]').pressSequentially("502345678");
+  const confirm = page.locator(".commerce-confirm-action button");
+  const number = page.locator('[data-card-field="cardNumber"]');
+  await expect(confirm).toBeDisabled();
+  capabilitiesAvailable = true;
+  await page.locator(".commerce-payment").getByRole("button", { name: "Réessayer" }).click();
+  await expect(page.getByText("Saisissez votre carte sur la page de paiement sécurisée après avoir confirmé votre commande.")).toBeVisible();
+  mode = "integrated";
+  await confirm.click();
+  await expect(number).toBeVisible();
+  await expect(page.getByText(/Le restaurant a modifié son formulaire de paiement/)).toBeVisible();
+  expect(orders).toBe(0);
+  mode = "hosted";
+  await confirm.click();
+  await expect(number).toHaveCount(0);
+  expect(orders).toBe(0);
+  await confirm.click();
+  await expect(page.getByText("Hosted card entry")).toBeVisible();
+  expect(orders).toBe(1);
+});
+
+for (const [locale, pinned, save] of [["en", false, false], ["he", false, false], ["en", true, false], ["en", false, true]] as const) {
+  test(`Verifone.js checkout encrypts a new card before sending · ${locale}${pinned ? " · K1571" : ""}${save ? " · save during payment" : ""}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await mockCommerce(page, locale, { currency: "ILS" });
-    await page.route("**/api/customer-auth/**", (route) => route.fulfill({ json: { account: { id: 41, name: "Demo Guest", email: "test@example.com" } } }));
-    await page.route("**/api/customer-api/payment-methods?**", (route) => route.fulfill({ json: { enabled: true, identity_required: true, direct_card_enabled: true, methods: [] } }));
+    await page.route("**/api/customer-api/payment-capabilities?**", (route) => route.fulfill({ json: { enabled: save, hosted_signup_enabled: save, verifone_card_flow: "integrated", direct_card_enabled: true, direct_card_save_enabled: save } }));
+    if (save) {
+      await page.route("**/api/customer-auth/session", route => route.fulfill({ json: { account: { id: 41, name: "Demo Guest", email: "demo@example.invalid" } } }));
+      await page.route("**/api/customer-api/me/checkout-profile?**", route => route.fulfill({ json: { profile: { name: "Demo Guest", phone: "+972502345678" } } }));
+      await page.route("**/api/customer-api/payment-methods?**", route => route.fulfill({ json: { enabled: true, hosted_signup_enabled: true, methods: [] } }));
+    }
     const { publicKey, privateKey } = await pgp.generateKey({ type: "rsa", rsaBits: 2048, userIDs: [{ name: "Synthetic browser test" }], format: "armored" });
     await page.route("**/api/customer-api/payment-methods/capture-key?**", (route) => route.fulfill({ json: { public_key: pinned ? cstPublicKey : btoa(publicKey), public_key_alias: pinned ? "K1571" : "synthetic-key", environment: "sandbox" } }));
+    if (!pinned) {
+      // Keep ordinary visual tests independent of the external script's CDN.
+      // The pinned CST case deliberately exercises the official SDK.
+      await page.route("https://cst.jsclient.vficloud.net/verifone.js", async (route) => {
+        const key = await pgp.readKey({ armoredKey: publicKey });
+        const data = btoa(await pgp.encrypt({ message: await pgp.createMessage({ text: "synthetic SDK output" }), encryptionKeys: key, format: "armored" }));
+        return route.fulfill({ contentType: "application/javascript", body: `window.verifone = {encryptCard: async () => ${JSON.stringify(data)}};` });
+      });
+    }
+    await page.route("**/order/confirmation/99?**", route => route.fulfill({ contentType: "text/html", body: "<main>Synthetic confirmation</main>" }));
     let orders = 0, charges = 0;
     await page.route("**/api/customer-api/orders?**", async (route) => {
       orders++;
       const body = route.request().postDataJSON();
-      expect(body.save_card).toBe(true);
+      if (save) expect(body.save_card).toBe(true);
+      else expect(body).not.toHaveProperty("save_card");
       expect(body.direct_card).toBe(true);
       expect(JSON.stringify(body)).not.toContain("4111111111111111");
       expect(body).not.toHaveProperty("encrypted_card");
-      return route.fulfill({ status: 201, json: { order: { id: 99, receipt_token: "synthetic-receipt" } } });
+      return route.fulfill({ status: 201, json: { direct_card: true, order: { id: 99, receipt_token: "synthetic-receipt" } } });
     });
     await page.route("**/api/customer-api/orders/99/payment/encrypted-card?**", async (route) => {
       charges++;
+      expect(route.request().headers()["x-receipt-token"]).toBe("synthetic-receipt");
       const body = route.request().postDataJSON();
       expect(Object.keys(body).sort()).toEqual(["encrypted_card", "encrypted_identity_card_number", "public_key_alias"]);
       expect(JSON.stringify(body)).not.toContain("4111111111111111");
@@ -747,27 +1057,387 @@ for (const [locale, pinned] of [["en", false], ["he", false], ["en", true]] as c
       } else {
         const key = await pgp.readPrivateKey({ armoredKey: privateKey });
         const decoded = await pgp.decrypt({ message, decryptionKeys: key });
-        expect(JSON.parse(String(decoded.data))).toMatchObject({ cardNumber: "4111111111111111", cvv: "123" });
+        expect(String(decoded.data)).toBe("synthetic SDK output");
       }
       return route.fulfill({ json: { completed: true } });
     });
     await page.goto("/order/checkout?restaurantId=9001&orderType=pickup");
-    await page.locator('form input[type="text"]').first().fill("Demo Guest");
-    await page.locator('input[type="tel"]').fill("501234567");
-    await page.getByRole("checkbox").last().check();
-    const fieldset = page.locator("fieldset[aria-describedby='verifone-capture-note']");
+    if (!save) {
+      await page.locator('form input[type="text"]').first().fill("Demo Guest");
+      await page.locator('input[type="tel"]').pressSequentially("502345678");
+    }
+    const fieldset = page.getByRole("group", { name: creditCardLabel[locale], exact: true });
     await expect(fieldset).toBeVisible();
-    await expect(fieldset).toHaveAttribute("dir", locale === "he" ? "rtl" : "ltr");
+    await expect(fieldset).toHaveCSS("direction", locale === "he" ? "rtl" : "ltr");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await fieldset.screenshot({ path: testInfo.outputPath(`card-capture-${locale}.png`) });
-    const fields = { cardNumber: "4111111111111111", cardholderName: "Synthetic Test", expiryMonth: "12", expiryYear: String(new Date().getUTCFullYear() + 1), cvv: "123", identity: "000000000" };
+    const fields = { cardNumber: "4111111111111111", expiry: `12/${String(new Date().getUTCFullYear() + 1).slice(-2)}`, cvv: "123", identity: "000000000" };
     for (const [name, value] of Object.entries(fields)) await page.locator(`[data-card-field="${name}"]`).fill(value);
+    if (save) {
+      await page.locator("[data-save-card]").check();
+      await expect(page.locator('[data-card-field="cardNumber"]')).toHaveValue(/1111$/);
+      await expect(page.locator(".commerce-payment")).not.toContainText("Verifone’s secure page");
+    }
     await page.locator(".commerce-confirm-action button").click();
-    await expect(page).toHaveURL(/payment\/success\?orderId=99/);
+    await expect(page).toHaveURL(/order\/confirmation\/99\?/, { timeout: 20000 });
     expect(orders).toBe(1); expect(charges).toBe(1);
     const storage = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
     expect(storage).not.toContain(fields.cardNumber);
     expect(storage).not.toContain("encrypted_card");
+  });
+}
+
+const appleWalletToken = {
+  version: "EC_v1", data: "synthetic-apple-payload", signature: "synthetic-signature",
+  header: { ephemeralPublicKey: "synthetic-public-key", publicKeyHash: "synthetic-hash", transactionId: "synthetic-id" },
+};
+const googleWalletToken = { encryptedGatewayToken: "synthetic-google-payload", version: 2 };
+
+for (const [wallet, outcome] of [["APPLE_PAY", "paid"], ["GOOGLE_PAY", "paid"], ["APPLE_PAY", "canceled"], ["GOOGLE_PAY", "canceled"]] as const) {
+  test(`wallet checkout · ${wallet} · ${outcome}`, async ({ page }, info) => {
+    await page.setViewportSize({ width: wallet === "APPLE_PAY" ? 390 : 1280, height: 1000 });
+    await mockCommerce(page, "en", { currency: "ILS" });
+    const token = wallet === "APPLE_PAY" ? appleWalletToken : googleWalletToken;
+    await page.addInitScript(({ outcome, wallet, token }) => {
+      if (wallet === "APPLE_PAY") {
+        const ApplePaySession = class {
+          static supportsVersion(version: number) { return version === 3; }
+          static canMakePayments() { return true; }
+          static STATUS_SUCCESS = 0;
+          static STATUS_FAILURE = 1;
+          oncancel?: () => void;
+          onvalidatemerchant?: () => void;
+          onpaymentauthorized?: (event: { payment: { token: { paymentData: object } } }) => void;
+          constructor(_version: number, request: object) {
+            document.body.dataset.walletRequest = JSON.stringify(request);
+          }
+          begin() {
+            queueMicrotask(() => {
+              if (outcome === "canceled") this.oncancel?.();
+              else this.onvalidatemerchant?.();
+            });
+          }
+          completeMerchantValidation() {
+            this.onpaymentauthorized?.({ payment: { token: { paymentData: token } } });
+          }
+          completePayment({ status }: { status: number }) {
+            document.body.dataset.appleStatus = String(status);
+          }
+          abort() { this.oncancel?.(); }
+        };
+        Object.assign(window, { ApplePaySession });
+      } else {
+        const PaymentsClient = class {
+          constructor({ environment }: { environment: string }) {
+            document.body.dataset.googleEnvironment = environment;
+          }
+          isReadyToPay() { return Promise.resolve({ result: true }); }
+          createButton({ onClick }: { onClick: () => void }) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = "Pay with Google Pay";
+            button.addEventListener("click", onClick);
+            return button;
+          }
+          async loadPaymentData(request: object) {
+            document.body.dataset.walletRequest = JSON.stringify(request);
+            if (outcome === "canceled") throw { statusCode: "CANCELED" };
+            return { paymentMethodData: { tokenizationData: { type: "PAYMENT_GATEWAY", token: JSON.stringify(token) } } };
+          }
+        };
+        window.google = { ...window.google, payments: { api: { PaymentsClient } } } as typeof window.google;
+      }
+    }, { outcome, wallet, token });
+
+    await page.route("**/api/customer-api/payment-capabilities?**", (route) => route.fulfill({ json: {
+      enabled: false, direct_card_enabled: true,
+      wallets: wallet === "APPLE_PAY" ? { apple_pay: true } : {
+        google_pay: { environment: "sandbox", merchant_name: "Demo restaurant", gateway_merchant_id: "synthetic-google-gateway" },
+      },
+    } }));
+    let sessions = 0;
+    let orders = 0;
+    let charges = 0;
+    await page.route("**/api/customer-api/payment-methods/apple-pay/session?**", (route) => {
+      sessions++;
+      expect(route.request().method()).toBe("POST");
+      expect(route.request().postData()).toBeNull();
+      return route.fulfill({ json: { merchantSessionIdentifier: "synthetic-session" } });
+    });
+    await page.route("**/api/customer-api/orders?**", (route) => {
+      orders++;
+      const body = route.request().postDataJSON();
+      expect(body.payment_wallet).toBe(wallet);
+      expect(body.wallet_amount_minor).toBe(2400);
+      expect(body).not.toHaveProperty("wallet_payload");
+      expect(body).not.toHaveProperty("direct_card");
+      return route.fulfill({ status: 201, json: { payment_wallet: wallet, order: { id: 99, receipt_token: "synthetic-receipt" } } });
+    });
+    await page.route("**/api/customer-api/orders/99/payment/wallet?**", (route) => {
+      charges++;
+      expect(route.request().headers()["x-receipt-token"]).toBe("synthetic-receipt");
+      expect(route.request().postDataJSON()).toEqual({ wallet_type: wallet, confirmed_amount_minor: 2400, wallet_payload: token });
+      return route.fulfill({ json: { completed: true } });
+    });
+    await page.route("**/order/confirmation/99?**", (route) => route.fulfill({ contentType: "text/html", body: "<main>Synthetic confirmation</main>" }));
+
+    await page.goto("/order/checkout?restaurantId=9001&orderType=pickup");
+    const card = page.getByRole("group", { name: creditCardLabel.en, exact: true });
+    await expect(card).toBeVisible();
+    await expect(page.getByRole("button", { name: "Payment card", exact: true })).toHaveCount(0);
+    await page.locator('form input[type="text"]').first().fill("Demo Guest");
+    await page.locator('input[type="tel"]').pressSequentially("502345678");
+    const button = page.getByRole("button", { name: wallet === "APPLE_PAY" ? "Pay with Apple Pay" : "Pay with Google Pay" });
+    await expect(button).toBeEnabled();
+    const opened = await page.evaluate(() => document.body.dataset.walletRequest);
+    expect(opened).toBeUndefined();
+    await page.locator("[data-checkout-payment-card]").screenshot({ path: info.outputPath("checkout-payment-panel.png") });
+    await button.click();
+    if (outcome === "paid") {
+      await expect(page).toHaveURL(/order\/confirmation\/99\?/);
+      expect(orders).toBe(1);
+      expect(charges).toBe(1);
+      expect(sessions).toBe(wallet === "APPLE_PAY" ? 1 : 0);
+    } else {
+      await expect(page.locator("body")).toHaveAttribute("data-wallet-request", /24\.00/);
+      await expect(button).toBeEnabled();
+      expect(orders).toBe(0);
+      expect(charges).toBe(0);
+      expect(sessions).toBe(0);
+      expect(page.url()).toContain("/order/checkout");
+    }
+    const storage = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
+    expect(storage).not.toContain("synthetic-apple-payload");
+    expect(storage).not.toContain("synthetic-google-payload");
+  });
+}
+
+test("wallet checkout resumes a declined Google Pay attempt from the order", async ({ page }) => {
+  await mockCommerce(page, "en", { currency: "ILS" });
+  await page.addInitScript(({ token }) => {
+    const PaymentsClient = class {
+      isReadyToPay() { return Promise.resolve({ result: true }); }
+      createButton({ onClick }: { onClick: () => void }) {
+        const button = document.createElement("button");
+        button.textContent = "Pay with Google Pay";
+        button.type = "button";
+        button.addEventListener("click", onClick);
+        return button;
+      }
+      async loadPaymentData() {
+        return { paymentMethodData: { tokenizationData: { type: "PAYMENT_GATEWAY", token: JSON.stringify(token) } } };
+      }
+    };
+    window.google = { ...window.google, payments: { api: { PaymentsClient } } } as typeof window.google;
+  }, { token: googleWalletToken });
+  let orders = 0;
+  let publishedPayment = "pending";
+  await page.route("**/api/v1/public/orders/9002?**", (route) => route.fulfill({ json: {
+    order: {
+      id: 9002, restaurant_id: 9001, order_type: "pickup", order_status: "pending_review", payment_method: "pay_now",
+      payment_status: publishedPayment, total_amount: 24, currency: "ILS", receipt_token: "synthetic-receipt",
+      external_metadata: { verifone_direct_card_v1: true, verifone_wallet_type: "GOOGLE_PAY" },
+    },
+  } }));
+  await page.route("**/api/customer-api/orders?**", (route) => {
+    orders++;
+    return route.fulfill({ status: 403, json: {} });
+  });
+  await page.route("**/api/customer-api/payment-capabilities?**", (route) => route.fulfill({ json: {
+    enabled: false,
+    wallets: { google_pay: { environment: "sandbox", merchant_name: "Demo restaurant", gateway_merchant_id: "synthetic-google-gateway" } },
+  } }));
+  await page.route("**/api/customer-api/orders/9002/payment/encrypted-card?**", (route) => route.fulfill({ json:
+    publishedPayment === "paid" ? { state: "paid" } : { state: "ready", declined: true, wallet_type: "GOOGLE_PAY" },
+  }));
+  await page.route("**/api/customer-api/orders/9002/payment/wallet?**", (route) => {
+    expect(route.request().headers()["x-receipt-token"]).toBe("synthetic-receipt");
+    expect(route.request().postDataJSON()).toEqual({ wallet_type: "GOOGLE_PAY", wallet_payload: googleWalletToken, confirmed_amount_minor: 2400 });
+    publishedPayment = "paid";
+    return route.fulfill({ json: { completed: true } });
+  });
+  await page.goto("/order/confirmation/9002?restaurantId=9001&t=synthetic-receipt");
+  await expect(page.getByRole("heading", {name: "Payment for your order"})).toBeVisible();
+  await expect(page.getByText("The wallet payment was declined.", { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: "Pay with Google Pay" }).click();
+  await expect(page.getByRole("heading", {name: "Thanks for your order"})).toBeVisible();
+  expect(orders).toBe(0);
+});
+
+for (const [locale, width] of [["fr", 1280], ["he", 320], ["en", 390]] as const) {
+  test(`weight hold checkout shows the reviewed ceiling · ${locale} · ${width}`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await mockCommerce(page, locale, { weighted: true, currency: "ILS", dark: locale === "he" });
+    await page.goto("/order/checkout?restaurantId=9001&orderType=pickup");
+    const notice = page.locator("[data-weight-hold-notice]");
+    await expect(notice).toHaveCount(1); await expect(notice).toContainText("170.00"); await expect(notice).toContainText("20");
+    await expect(page.locator(".commerce-totals")).toContainText("150.00");
+    await expect(page.locator(".commerce-confirm-action button")).toContainText("170.00");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await notice.scrollIntoViewIfNeeded(); await page.screenshot({ path: info.outputPath(`weight-hold-${locale}.png`), fullPage: true });
+    expect(await notice.evaluate(e => getComputedStyle(e).getPropertyValue("--surface-subtle"))).not.toBe("");
+  });
+}
+
+test("weight hold checkout requires a new confirmation when the margin changes", async ({ page }) => {
+  const options = { weighted: true, currency: "ILS", weightBuffer: 20 };
+  await mockCommerce(page, "fr", options);
+  let orders = 0, orderBody: Record<string, unknown> | undefined;
+  await page.route("**/api/customer-api/orders?**", route => { orders++; orderBody = route.request().postDataJSON(); return route.fulfill({ status: 201, json: { order: { id: 99, receipt_token: "synthetic-receipt" } } }); });
+  await page.route("**/order/confirmation/**", route => route.fulfill({ contentType: "text/html", body: "<main>Synthetic confirmation</main>" }));
+  await page.goto("/order/checkout?restaurantId=9001&orderType=pickup");
+  await expect(page.locator("[data-weight-hold-notice]")).toContainText("170.00");
+  await page.locator('#checkout-details input[type="text"]').first().fill("Demo Guest"); await page.locator('input[type="tel"]').fill("500000000");
+  options.weightBuffer = 30;
+  await page.locator(".commerce-confirm-action button").click();
+  await expect(page.locator('main [role="alert"]')).toContainText("préautorisation a changé");
+  await expect(page.locator("[data-weight-hold-notice]")).toContainText("180.00"); expect(orders).toBe(0);
+  await page.locator(".commerce-confirm-action button").click();
+  await expect.poll(() => orders).toBe(1); expect(orderBody?.expected_hold_amount_minor).toBe(18000);
+});
+
+test("weight hold checkout blocks an unknown policy but pay-later never claims a hold", async ({ page }) => {
+  await mockCommerce(page, "fr", { weighted: true, currency: "ILS", weightBuffer: NaN });
+  await page.goto("/order/checkout?restaurantId=9001&orderType=pickup");
+  await expect(page.locator("[data-weight-hold-notice]")).toContainText("indisponible"); await expect(page.locator(".commerce-confirm-action button")).toBeDisabled();
+  await mockCommerce(page, "fr", { weighted: true, currency: "ILS", pickupPrepayment: false });
+  await page.reload(); await expect(page.locator("[data-weight-hold-notice]")).toHaveCount(0);
+  await expect(page.locator(".commerce-payment")).toContainText("ne demande pas d’empreinte bancaire");
+});
+
+for (const outcome of ["pending", "provider cancel", "paid at provider", "paid before retry", "verification offline"] as const) {
+  test(`hosted payment browser back · guest delivery · ${outcome}`, async ({ page, request }) => {
+    const fixture = "http://127.0.0.1:18081";
+    await mockCommerce(page, "fr", { currency: "ILS", seedCartOnce: true });
+    await page.route("**/api/customer-api/payment-capabilities?**", route => route.fulfill({ json: { verifone_card_flow: "hosted" } }));
+    let orderId = "";
+    let creates = 0;
+    let resumes = 0;
+    let bankVisits = 0;
+    await page.route("**/api/customer-api/orders?**", async route => {
+      creates++;
+      const response = await request.post(`${fixture}/fixtures/hosted-orders`, { data: route.request().postDataJSON() });
+      expect(response.status()).toBe(201);
+      orderId = String((await response.json()).order.id);
+      await route.fulfill({ response });
+    });
+    await page.route("**/api/v1/public/orders/*?**", route => route.continue());
+    await page.route("**/api/customer-api/orders/*/payment/init?**", route => {
+      expect(new URL(route.request().url()).pathname).toBe(`/api/customer-api/orders/${orderId}/payment/init`);
+      expect(route.request().headers()["x-receipt-token"]).toBe(`synthetic-hosted-${orderId}`);
+      resumes++;
+      return route.fulfill({ json: { payment_url: `https://checkout.synthetic.invalid/pay/${orderId}` } });
+    });
+    await page.route("https://checkout.synthetic.invalid/pay/*", route => {
+      bankVisits++;
+      const failure = `http://localhost:3194/r/9001/payment/failed?orderId=${orderId}&amp;t=synthetic-hosted-${orderId}`;
+      return route.fulfill({ contentType: "text/html", body: `<main>Hosted payment fixture</main><a href="${failure}">Cancel and return</a>` });
+    });
+    await page.goto("/order/checkout?restaurantId=9001&orderType=delivery&pageSlug=commander");
+    await page.locator("#checkout-full-name").fill("Camille Exemple");
+    await page.locator("#checkout-phone").fill("502345678");
+    await page.locator("#checkout-email").fill("camille@example.invalid");
+    await page.locator("#checkout-city").fill("Test City");
+    await page.locator("#checkout-street").fill("6 Example Street");
+    await page.locator("#checkout-floor").fill("3");
+    await page.locator(".commerce-confirm-action button").click();
+    await expect(page.getByText("Hosted payment fixture")).toBeVisible();
+    const settle = () => request.post(`${fixture}/fixtures/hosted-orders/${orderId}/paid`).then(r => expect(r.status()).toBe(204));
+    if (outcome === "paid at provider") await settle();
+    if (outcome === "provider cancel") {
+      await page.getByRole("link", { name: "Cancel and return" }).click();
+      await page.getByRole("link", { name: "Voir ma commande" }).click();
+    } else {
+      await page.goBack();
+    }
+    await expect(page).toHaveURL(new RegExp(`/order/confirmation/${orderId}\\?`));
+    const receipt = page.getByRole("main");
+    const order = receipt.locator(".confirmation-order").first();
+    await expect(receipt.getByText("Camille Exemple", { exact: true })).toBeVisible();
+    await expect(order).toContainText("2 × Demo sandwich");
+    await page.reload();
+    await expect(order).toContainText("2 × Demo sandwich");
+    await expect(receipt.getByText("Camille Exemple", { exact: true })).toBeVisible();
+    await expect(receipt.getByText("+972502345678", { exact: true })).toBeVisible();
+    await expect(receipt.getByText("camille@example.invalid", { exact: true })).toBeVisible();
+    await expect(receipt.getByText(/6 Example Street, Test City/)).toContainText("3");
+    const pay = page.getByRole("button", { name: "Payer maintenant", exact: true });
+    expect([creates, resumes, bankVisits]).toEqual([1, 0, 1]);
+    if (outcome === "paid before retry") await settle();
+    if (outcome === "verification offline") {
+      await page.route("**/api/v1/public/orders/*?**", route => route.abort());
+      await pay.click();
+      await expect(page.getByRole("alert").filter({ hasText: "Nous vérifions le paiement" })).toBeVisible();
+    } else if (outcome !== "paid at provider") {
+      await pay.click();
+    }
+    if (outcome === "pending" || outcome === "provider cancel") {
+      await expect(page.getByText("Hosted payment fixture")).toBeVisible();
+      await page.goBack();
+      await expect(receipt.getByText("camille@example.invalid", { exact: true })).toBeVisible();
+      expect([creates, resumes, bankVisits]).toEqual([1, 1, 2]);
+    } else {
+      if (outcome !== "verification offline") await expect(pay).toHaveCount(0);
+      expect([creates, resumes, bankVisits]).toEqual([1, 0, 1]);
+    }
+    // A link opened without its private receipt cannot recover contact details.
+    await page.goto(`/order/confirmation/${orderId}?restaurantId=9001`);
+    await expect(page.locator(".confirmation-order").first()).toBeVisible();
+    await expect(page.getByText("camille@example.invalid", { exact: true })).toHaveCount(0);
+  });
+}
+
+for (const [locale, width, paymentTitle] of [["fr", 390, "Paiement par carte"], ["he", 1280, "תשלום בכרטיס"]] as const) {
+  test(`Verifone iframe keeps card payment and confirmation on the storefront · ${locale}`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 900 });
+    await mockCommerce(page, locale, { currency: "ILS", pickupPrepayment: true, seedCartOnce: true });
+    let created = 0;
+    let paid = false;
+    const checkoutURL = "https://cst.test-gsc.vfims.com/v2/checkout/iframe-fixture/view";
+    const proof = "synthetic-iframe-receipt";
+    await page.route("**/api/customer-api/payment-capabilities?**", route => route.fulfill({ json: { verifone_card_flow: "iframe" } }));
+    await page.route("**/api/customer-api/orders?**", route => {
+      created++;
+      expect(route.request().postDataJSON().direct_card).not.toBe(true);
+      return route.fulfill({ status: 201, json: {
+        order: { id: 99, receipt_token: proof },
+        payment_url: `https://app.foody-pos.co.il/order/payment/99?restaurantId=9001&t=${proof}`,
+      } });
+    });
+    await page.route("**/api/customer-api/orders/99/payment/verifone-iframe?**", route => {
+      expect(route.request().method()).toBe("GET");
+      expect(route.request().headers()["x-receipt-token"]).toBe(proof);
+      return route.fulfill({ json: paid ? { state: "paid" } : {
+        state: "ready", url: checkoutURL, amount_minor: 2400, expires_at: new Date(Date.now() + 600_000).toISOString(),
+      } });
+    });
+    await page.route(checkoutURL, route => route.fulfill({
+      contentType: "text/html",
+      body: '<main><button type="button" onclick="parent.postMessage(\'CHECKOUT_COMPLETED\', \'*\')">Complete test payment</button></main>',
+    }));
+    await page.route("**/order/confirmation/99?**", route => route.fulfill({ contentType: "text/html", body: "<main>Test order confirmation</main>" }));
+    const checkout = await page.goto("/order/checkout?restaurantId=9001&orderType=pickup&pageSlug=commander");
+    const storefront = new URL(checkout!.url()).origin;
+    await page.getByRole("textbox", { name: "Demo name" }).fill("Camille Exemple");
+    await page.getByRole("textbox", { name: "Demo phone" }).fill("502345678");
+    await page.locator(".commerce-confirm-action button").click();
+
+    await expect(page).toHaveURL(`${storefront}/order/payment/99?restaurantId=9001&pageSlug=commander&t=${proof}`);
+    const payment = page.frameLocator(`iframe[title="${paymentTitle}"]`).getByRole("button", { name: "Complete test payment" });
+    await expect(payment).toBeVisible();
+    await expect(page.getByRole("main")).toHaveAttribute("dir", locale === "he" ? "rtl" : "ltr");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.screenshot({ path: info.outputPath("verifone-iframe.png") });
+    await page.reload();
+    await expect(payment).toBeVisible();
+    await page.evaluate(() => window.postMessage("CHECKOUT_COMPLETED", location.origin));
+    await expect(payment).toBeVisible();
+    await payment.click();
+    await expect(page.locator("iframe")).toHaveCount(0);
+    expect(new URL(page.url()).pathname).toBe("/order/payment/99");
+    paid = true;
+    await expect(page).toHaveURL(/\/order\/confirmation\/99\?.*pageSlug=commander/);
+    expect(created).toBe(1);
   });
 }
 
@@ -781,6 +1451,7 @@ async function mockCommerce(
     dark?: boolean;
     pageStyle?: string;
     currency?: string;
+    countryCode?: string;
     themeId?: string;
     pairingId?: string;
     scheduling?: boolean;
@@ -794,27 +1465,33 @@ async function mockCommerce(
     lockOrderType?: boolean;
     ordersPaused?: boolean;
     orderingTestAccessExpiresAt?: string;
+    weighted?: boolean;
+    weightBuffer?: number;
+    restaurantId?: string;
+    seedCartOnce?: boolean;
   } = {},
 ) {
+  const restaurantId = options.restaurantId || "9001";
   await page.addInitScript(
-    ({ item, locale, currency }) => {
+    ({ item, locale, currency, weighted, restaurantId, seedCartOnce }) => {
       localStorage.setItem("foody-locale", locale);
+      if (seedCartOnce && localStorage.getItem("foody-cart")) return;
       localStorage.setItem(
         "foody-cart",
         JSON.stringify({
           version: 1,
           state: {
-            restaurantId: "9001",
+            restaurantId,
             currency,
-            lines: [{ id: "demo-line", item, quantity: 2 }],
+            lines: weighted ? [{ id: "demo-line", item, quantity: 1 }, { id: "fixed", item: { id: "2", name: "Fixed-price item", price: 50, groupId: "1", available: true }, quantity: 1 }] : [{ id: "demo-line", item, quantity: 2 }],
           },
         }),
       );
     },
-    { item: options.strictCalendar ? { ...item, immediateSaleMode: "standalone" } : item, locale, currency: options.currency ?? "EUR" },
+    { item: options.weighted ? { ...item, price: 100, pricingMode: "by_weight", pricePerKg: 100, estimatedWeightGrams: 1000 } : options.strictCalendar ? { ...item, immediateSaleMode: "standalone" } : item, locale, currency: options.currency ?? "EUR", weighted: options.weighted, restaurantId, seedCartOnce: options.seedCartOnce },
   );
   await page.route("**/api/customer-auth/**", (route) =>
-    route.fulfill({ status: 401, json: {} }),
+    route.fulfill(new URL(route.request().url()).pathname.endsWith("/providers") ? { json: {} } : { status: 401, json: {} }),
   );
   await page.route("**/api/customer-api/**", (route) => {
     if (new URL(route.request().url()).pathname.endsWith("/me/checkout-profile")) {
@@ -869,10 +1546,12 @@ async function mockCommerce(
                   items: [
                     {
                       ...item,
+                      ...(options.weighted ? { price: 100, pricing_mode: "by_weight", price_per_kg: 100, estimated_weight_grams: 1000 } : {}),
                       id: 1,
                       group_id: 1,
                       buildable_count: options.stock,
                     },
+                    ...(options.weighted ? [{ id: 2, name: "Fixed-price item", price: 50, group_id: 1, is_active: true }] : []),
                   ],
                 },
               ],
@@ -880,16 +1559,18 @@ async function mockCommerce(
           ],
         },
       });
-    if (path.endsWith("/restaurants/9001") || path.endsWith("/restaurants/demo-restaurant") || path.endsWith("/restaurants/foody-demo"))
+    if (path.endsWith(`/restaurants/${restaurantId}`) || path.endsWith("/restaurants/demo-restaurant") || path.endsWith("/restaurants/foody-demo"))
       return route.fulfill({
         json: {
           restaurant: {
-            id: 9001,
+            id: Number(restaurantId),
             name: "Foody Demo",
             slug: "foody-demo",
             address: "12 Demo Street",
             currency: options.currency ?? "EUR",
+            country_code: options.countryCode ?? "IL",
             vat_rate: 18,
+            weight_hold_buffer_percent: options.weightBuffer ?? 20,
             preorders_only: !!options.strictCalendar,
             scheduling_enabled: options.scheduling || options.strictCalendar === "slots",
             batch_fulfillment_enabled: options.strictCalendar === "batch",
@@ -1515,6 +2196,92 @@ test(`failed card return loads and retries only with numeric restaurant scope ·
 }
 
 
+for (const surface of ["mobile checkout", "editor preview"] as const) {
+  test(`checkout calendar keeps a 365-day horizon compact in ${surface}`, async ({ page, baseURL }, info) => {
+    const preview = surface === "editor preview";
+    await page.setViewportSize(preview ? { width: 1100, height: 1100 } : { width: 320, height: 780 });
+    await mockCommerce(page, preview ? "fr" : "he", { strictCalendar: "slots", pickupPrepayment: false });
+    const year = new Date().getUTCFullYear() + 1;
+    const isoDate = (index: number) => new Date(Date.UTC(year, 0, index + 1)).toISOString().slice(0, 10);
+    const finalDate = isoDate(364);
+    const finalMonth = finalDate.slice(0, 7);
+    const slotsByDate = Object.fromEntries(Array.from({ length: 365 }, (_, index) => [
+      isoDate(index),
+      index === 363 ? [] : index === 364 ? [{ start: "15:00", end: "15:30" }, { start: "17:00", end: "17:30" }]
+        : [{ start: "09:00", end: "09:30" }],
+    ]));
+    let scheduleRequests = 0;
+    await page.route("**/scheduling-config?**", route => {
+      scheduleRequests++;
+      return route.fulfill({ json: {
+        enabled: true, immediate_available: false, lead_time_minutes: 180,
+        slot_duration_minutes: 30, require_prepayment: false, slots_by_date: slotsByDate,
+      } });
+    });
+    let order: Record<string, unknown> | undefined;
+    await page.route("**/api/customer-api/orders?**", route => {
+      order = route.request().postDataJSON();
+      return route.fulfill({ status: 503, json: { error: "Synthetic order capture" } });
+    });
+    const url = "/order/checkout?restaurantId=9001&orderType=" + (preview ? "delivery&preview=1&lang=fr" : "pickup&lang=he");
+    if (preview) {
+      const webOrigin = new URL(baseURL!).origin;
+      const adminOrigin = resolveWebsiteV3AdminOrigin({ currentOrigin: webOrigin })!;
+      await page.context().grantPermissions(["local-network-access"], { origin: adminOrigin });
+      await page.route(`${adminOrigin}/schedule-preview-test`, route => route.fulfill({
+        contentType: "text/html",
+        body: `<iframe title="Checkout" style="border:0;width:100%;height:1000px" src="${webOrigin}${url}"></iframe>`,
+      }));
+      await page.goto(`${adminOrigin}/schedule-preview-test`);
+    } else {
+      await page.goto(url);
+    }
+    const checkout = preview ? page.frameLocator("iframe") : page;
+    const schedule = checkout.locator("[data-checkout-schedule]");
+    const month = schedule.getByRole("combobox", { name: preview ? "Mois" : "חודש", exact: true });
+    const time = schedule.getByRole("combobox", { name: preview ? "Heure" : "שעה", exact: true });
+    await expect(month).toHaveValue(isoDate(0).slice(0, 7));
+    await expect(month.locator("option")).toHaveCount(12);
+    expect(await schedule.getByRole("table").getByRole("button").count()).toBeLessThanOrEqual(31);
+    expect((await schedule.boundingBox())!.height).toBeLessThan(500);
+    expect(await schedule.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await expect(time).toHaveValue("09:00|09:30");
+
+    await month.selectOption(finalMonth);
+    await expect(time).toHaveValue("09:00|09:30"); // Browsing keeps the existing selection.
+    const finalDay = schedule.getByRole("table").getByText(String(Number(finalDate.slice(-2))), { exact: true });
+    const closedDay = schedule.getByRole("table").getByText(String(Number(isoDate(363).slice(-2))), { exact: true });
+    await expect(closedDay).toBeDisabled();
+    await finalDay.click();
+    await expect(finalDay).toHaveAttribute("aria-pressed", "true");
+    await expect(time).toHaveValue("");
+    await expect(time.locator("option")).toHaveCount(3);
+    if (!preview) {
+      const beforeRefresh = scheduleRequests;
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await expect.poll(() => scheduleRequests).toBeGreaterThan(beforeRefresh);
+      await expect(month).toHaveValue(finalMonth);
+      await expect(time).toHaveValue("");
+    }
+
+    await time.selectOption("17:00|17:30");
+    await expect(time).toHaveValue("17:00|17:30");
+    await schedule.screenshot({ path: info.outputPath("calendar.png"), animations: "disabled" });
+    if (preview) {
+      expect(order).toBeUndefined();
+      return;
+    }
+
+    await checkout.locator('form input[type="text"]').first().fill("Demo Guest");
+    await checkout.locator('input[type="tel"]').fill("+972502345678");
+    await checkout.locator(".commerce-confirm-action button").click();
+    await expect.poll(() => order).toMatchObject({
+      is_scheduled: true, scheduled_for: finalDate,
+      scheduled_pickup_window_start: "17:00", scheduled_pickup_window_end: "17:30",
+    });
+  });
+}
+
 for (const calendar of ["slots", "batch"] as const) {
   test(`strict preorder checkout keeps ready stock on the ${calendar} calendar`, async ({ page }) => {
     await mockCommerce(page, "en", { strictCalendar: calendar });
@@ -1545,7 +2312,7 @@ for (const calendar of ["slots", "batch"] as const) {
     const selection = calendar === "slots" ? `&isScheduled=true&scheduledFor=${date}&scheduledPickupWindowStart=11:00&scheduledPickupWindowEnd=11:30` : "";
     await page.goto(`/order/checkout?restaurantId=9001&orderType=pickup${selection}`);
     await page.locator('form input[type="text"]').first().fill("Demo Guest");
-    await page.locator('input[type="tel"]').fill("501234567");
+    await page.locator('input[type="tel"]').fill("+972502345678");
     await expect(page.getByRole("alert").filter({ hasText: "Unable to load available times." })).toBeVisible();
     await expect(page.locator(".commerce-confirm-action button")).toBeDisabled();
     failCalendar = false;
@@ -1572,6 +2339,14 @@ for (const calendar of ["slots", "batch"] as const) {
 }
 
 
+/** Continue through the optional account choice before entering a guest delivery address. */
+async function openGuestAddressFields(page: Page) {
+  const dialog = page.getByRole('dialog');
+  const guest = dialog.locator('.website-entry-guest');
+  await expect(guest.or(dialog.getByRole('combobox')).first()).toBeVisible();
+  if (await guest.isVisible()) await guest.click();
+}
+
 for (const locale of ['fr', 'he']) {
   test(`delivery address autocomplete selection and edits · ${locale}`, async ({ page }, testInfo) => {
     await mockCommerce(page, locale, { autocomplete: true });
@@ -1586,6 +2361,7 @@ for (const locale of ['fr', 'he']) {
     });
     await page.goto('/order/checkout?restaurantId=9001&orderType=delivery');
     await page.locator('.commerce-fulfillment-row').first().click();
+    await openGuestAddressFields(page);
     const address = page.getByRole('dialog').getByRole('combobox');
     await expect(address).toBeVisible();
     await address.fill('Ibn Gabirol 69 Tel Aviv');
@@ -1605,7 +2381,7 @@ for (const locale of ['fr', 'he']) {
       return route.fulfill({ status: 503, json: { error: 'synthetic-test-stop' } });
     });
     await page.locator('form input[type="text"]').first().fill('Demo Guest');
-    await page.locator('input[type="tel"]').fill('501234567');
+    await page.locator('input[type="tel"]').fill('050-234-5678');
     const callsAfterSelection = searches;
     await page.locator('.commerce-fulfillment-row').first().click();
     const dialog = page.getByRole('dialog');
@@ -1618,7 +2394,7 @@ for (const locale of ['fr', 'he']) {
     await expect(dialog).toBeVisible();
     expect(orderBody).toBeUndefined();
     await modalAddress.focus();
-    await dialog.getByRole('option').click();
+    await dialog.getByRole('option').filter({ hasText: 'Ibn Gabirol 69' }).click();
     await expect(modalAddress).toHaveValue('Ibn Gabirol 69, Tel Aviv');
     await expect(modalAddress).toHaveJSProperty('validationMessage', '');
     await dialog.locator('.website-view-menu').click();
@@ -1798,6 +2574,7 @@ test("checkout summary exposes unavailable-item recovery next to its disabled ac
 for (const scenario of [{ locale: 'fr', width: 390 }, { locale: 'fr', width: 1280 }, { locale: 'he', width: 390 }]) {
   test(`delivery address autocomplete cart carries selected city to checkout · ${scenario.locale} · ${scenario.width}`, async ({ page }, testInfo) => {
     await mockCommerce(page, scenario.locale, { autocomplete: true, currency: 'ILS' });
+    await page.route('**/api/customer-api/payment-capabilities?**', route => route.fulfill({ json: { enabled: false, hosted_signup_enabled: false, verifone_card_flow: 'hosted', direct_card_enabled: false } }));
     await page.setViewportSize({ width: scenario.width, height: 844 });
     const suggestions = ['Tel-Aviv', 'Netanya'].map((city, index) => ({ id: `synthetic-${index}`, address: 'Dizengoff 52', street: 'Dizengoff', house_number: '52', city, lat: 32.07 + index / 4, lng: 34.77, token: `synthetic-proof-${index}` }));
     await page.route('**/api/v1/public/address-autocomplete?**', route => route.fulfill({ json: { suggestions } }));
@@ -1808,6 +2585,7 @@ for (const scenario of [{ locale: 'fr', width: 390 }, { locale: 'fr', width: 128
     });
     await page.goto('/order/cart?restaurantId=9001&orderType=delivery');
     await page.locator('.commerce-fulfillment-row:visible').first().click();
+    await openGuestAddressFields(page);
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('combobox').fill('Dizengoff 52');
     await expect(dialog.getByRole('option')).toHaveCount(2);
@@ -1817,14 +2595,14 @@ for (const scenario of [{ locale: 'fr', width: 390 }, { locale: 'fr', width: 128
     await dialog.locator('.website-view-menu').click();
     await expect(dialog).not.toBeVisible();
     await expect(page.locator('.commerce-fulfillment-row:visible').first()).toContainText('Dizengoff 52, Netanya');
-    await page.locator('.commerce-cart-overlay:visible button.commerce-primary').click();
+    await page.locator('.commerce-cart-action button:visible').click();
     await expect(page).toHaveURL(/\/order\/checkout\?/);
     await expect(page.locator('.commerce-fulfillment-row').first()).toContainText('Dizengoff 52, Netanya');
     await expect(page.getByRole('combobox', { name: scenario.locale === 'fr' ? 'Adresse de livraison' : 'כתובת למשלוח', exact: true })).toHaveCount(0);
     await expect.poll(() => checkedCity).toBe('Netanya');
     await expect(page.locator('.commerce-summary')).toContainText('₪50.00');
     await page.locator('form input[type="text"]').first().fill('Demo Guest');
-    await page.locator('input[type="tel"]').fill('501234567');
+    await page.locator('input[type="tel"]').fill('050-234-5678');
     let orderBody: Record<string, unknown> | undefined;
     await page.route('**/api/customer-api/orders?**', route => {
       orderBody = route.request().postDataJSON();
@@ -1855,6 +2633,7 @@ test(`delivery address autocomplete resolves only the selected Google prediction
   });
   await page.goto('/order/checkout?restaurantId=9001&orderType=delivery');
   await page.locator('.commerce-fulfillment-row').first().click();
+    await openGuestAddressFields(page);
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('combobox').fill('HaGefen');
   await expect(dialog.getByRole('option')).toHaveCount(1);
@@ -1874,40 +2653,59 @@ test(`delivery address autocomplete resolves only the selected Google prediction
 }
 
 for (const locale of ['fr', 'he']) {
-  for (const exhaustedAt of ['search', 'selection']) {
-    test(`delivery address autocomplete quota stops Google and asks to contact restaurant · ${locale} · ${exhaustedAt}`, async ({ page }, testInfo) => {
+  for (const failureStage of ['search', 'selection']) {
+    test(`delivery address autocomplete accepts one choice during Google outage · ${locale} · ${failureStage}`, async ({ page }) => {
       await mockCommerce(page, locale, { autocomplete: true, currency: 'ILS' });
       await page.setViewportSize({ width: 390, height: 844 });
-      let searches = 0;
-      let resolutions = 0;
-      await page.route('**/api/v1/public/address-autocomplete?**', route => {
-        searches++;
-        if (exhaustedAt === 'search') return route.fulfill({ status: 503, json: { error: 'address_quota_exhausted' } });
-        return route.fulfill({ json: { suggestions: [{ kind: 'prediction', id: 'google-hagefen', address: 'HaGefen 4', city: 'Netanya, Israel', lookup_token: 'synthetic-proof', token: '' }] } });
-      });
-      await page.route('**/api/v1/public/address-autocomplete/resolve?**', route => {
-        resolutions++;
-        return route.fulfill({ status: 503, json: { error: 'address_quota_exhausted' } });
+      const address = locale === 'he' ? 'רחוב הדוגמה 14' : 'Example Street 14';
+      const city = locale === 'he' ? 'גבעת שמואל' : 'Herzlya';
+      await page.route('**/api/v1/public/delivery/cities?**', route => route.fulfill({ json: { cities: ['Givat Shmuel', 'Herzliya'] } }));
+      await page.route('**/api/v1/public/address-autocomplete?**', route => failureStage === 'search'
+        ? route.fulfill({ status: 503, json: { error: 'address_lookup_unavailable' } })
+        : route.fulfill({ json: { suggestions: [{ kind: 'prediction', id: 'google-example', address, city: city + ', Israel', lookup_token: 'synthetic-proof', token: '' }] } }));
+      await page.route('**/api/v1/public/address-autocomplete/resolve?**', route => route.fulfill({ status: 503, json: { error: 'address_lookup_unavailable' } }));
+      const confirmations: unknown[] = [];
+      await page.route('**/api/v1/public/address-autocomplete/confirm?**', route => {
+        confirmations.push(route.request().postDataJSON());
+        return route.fulfill({ json: { suggestion: { address, city, token: 'synthetic-postal-proof' } } });
       });
       await page.goto('/order/checkout?restaurantId=9001&orderType=delivery');
       await page.locator('.commerce-fulfillment-row').first().click();
+      await openGuestAddressFields(page);
       const dialog = page.getByRole('dialog');
-      await dialog.getByRole('combobox').fill('HaGefen 4 Netanya');
-      if (exhaustedAt === 'selection') await dialog.getByRole('option').click();
-      await expect(dialog.getByRole('status').filter({ hasText: 'ADR-QUOTA' })).toBeVisible();
-      await expect(dialog.getByRole('status').filter({ hasText: 'ADR-QUOTA' })).toContainText(locale === 'fr' ? 'Contactez le restaurant' : 'פנו למסעדה');
-      await expect(dialog.getByRole('status')).toHaveCount(1);
-      await dialog.getByRole('combobox').fill('HaGefen 5 Netanya');
-      await page.waitForTimeout(650);
-      expect(searches).toBe(1);
-      expect(resolutions).toBe(exhaustedAt === 'selection' ? 1 : 0);
-      await expect(dialog.locator('.website-view-menu')).toBeDisabled();
-      await expect(dialog).toBeVisible();
-      await expect(dialog.getByRole('status').filter({ hasText: 'ADR-QUOTA' })).toBeVisible();
-      await dialog.screenshot({ path: testInfo.outputPath('google-address-quota.png') });
+      await dialog.getByRole('combobox').fill(address + ' ' + city);
+      await dialog.getByRole('option').click();
+      await expect(dialog.getByRole('combobox')).toHaveValue(address + ', ' + city);
+      expect(confirmations).toEqual([{ address, city }]);
+      await expect(dialog.locator('fieldset')).toHaveCount(0);
+      await expect(dialog.locator('.website-view-menu')).toBeEnabled();
     });
   }
 }
+
+test('delivery address autocomplete recovers after three failures in the same guest checkout', async ({ page }) => {
+  await mockCommerce(page, 'fr', { autocomplete: true, currency: 'ILS' });
+  let attempts = 0;
+  const result = { id: 'fixture-building', address: 'Example Street 14', city: 'Herzliya', house_number: '14', token: 'fixture-selection' };
+  await page.route('**/api/v1/public/address-autocomplete?**', route => {
+    attempts++;
+    return attempts <= 3 ? route.fulfill({ status: 503, json: { error: 'unavailable' } }) : route.fulfill({ json: { suggestions: [result] } });
+  });
+  await page.goto('/order/checkout?restaurantId=9001&orderType=delivery');
+  await page.locator('.commerce-fulfillment-row').first().click();
+  await openGuestAddressFields(page);
+  const dialog = page.getByRole('dialog');
+  const field = dialog.getByRole('combobox');
+  await field.fill('Example');
+  await dialog.getByRole('button', { name: 'Réessayer', exact: true }).click();
+  await expect(dialog.getByRole('option').filter({ hasText: result.address })).toBeVisible();
+  await expect(field).toHaveValue('Example');
+  await dialog.getByRole('option').filter({ hasText: result.address }).click();
+  await expect(field).toHaveValue('Example Street 14, Herzliya');
+  await dialog.locator('.website-view-menu').click();
+  await expect(page.locator('.commerce-fulfillment-row').first()).toContainText(result.address);
+  expect(attempts).toBe(4);
+});
 
 test('delivery address autocomplete refines a partial street before validating the building', async ({ page }) => {
   await mockCommerce(page, 'fr', { autocomplete: true });
@@ -1925,6 +2723,7 @@ test('delivery address autocomplete refines a partial street before validating t
   });
   await page.goto('/order/checkout?restaurantId=9001&orderType=delivery');
   await page.locator('.commerce-fulfillment-row').first().click();
+    await openGuestAddressFields(page);
   const dialog = page.getByRole('dialog');
   const address = dialog.getByRole('combobox');
   await address.fill('Mahane Yos');
@@ -2062,6 +2861,23 @@ for (const clock of ["elapsed", "custom_start"] as const) {
   });
 }
 
+for (const allowNotes of [undefined, true]) {
+  test(`the general item note is opt-in · ${allowNotes ?? 'unset'}`, async ({ page }) => {
+    await mockCommerce(page, 'fr');
+    await page.route('**/api/v1/public/menu?**', route => route.fulfill({ json: {
+      currency: 'EUR', menus: [{ id: 1, name: 'Menu', groups: [{ id: 1, name: 'Sandwichs', items: [{
+        id: 1, name: 'Demo sandwich', price: 12, is_active: true, allow_notes: allowNotes,
+      }] }] }],
+    } }));
+    await page.goto('/order/cart?restaurantId=9001&orderType=pickup&lang=fr');
+    await page.getByRole('button', { name: /Demo sandwich/ }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'Demo sandwich' });
+    await expect(dialog).toBeVisible();
+    if (allowNotes) await expect(dialog.getByPlaceholder('Ajouter une note')).toBeVisible();
+    else await expect(dialog.locator('textarea')).toHaveCount(0);
+  });
+}
+
 for (const width of [390, 1280]) {
   test(`customer note follows selected modifiers and options · ${width}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
@@ -2134,3 +2950,181 @@ for (const width of [390, 1280]) {
     expect(cart.modifiers[0].note).toBeUndefined();
   });
 }
+
+for (const locale of ['fr', 'he'] as const) {
+  test(`customer phone validation blocks invalid input before requests and sends E.164 · ${locale}`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 390, height: 900 });
+    await mockCommerce(page, locale);
+    const orders: Record<string, unknown>[] = [];
+    let sms = 0;
+    await page.route('**/otp/send', route => { sms++; return route.abort(); });
+    await page.route('**/api/customer-api/orders?**', route => {
+      orders.push(route.request().postDataJSON());
+      return route.fulfill({ status: 400, json: { error: 'Synthetic intercepted order' } });
+    });
+    await page.goto('/order/checkout?restaurantId=9001&orderType=pickup');
+    await page.locator('form input[type="text"]').first().fill('Demo Guest');
+    const phone = page.locator('form input[type="tel"]');
+    await phone.fill('050');
+    await page.locator('.commerce-confirm-action button').click();
+    await expect(phone).toHaveAttribute('aria-invalid', 'true');
+    expect(orders).toHaveLength(0);
+    expect(sms).toBe(0);
+    await page.screenshot({ path: testInfo.outputPath(`invalid-phone-${locale}.png`), fullPage: true });
+    await phone.fill('050-234-5678');
+    await page.locator('.commerce-confirm-action button').click();
+    await expect.poll(() => orders.length).toBe(1);
+    expect(orders[0].customer_phone).toBe('+972502345678');
+    await phone.fill('+33 (0)6 12 34 56 78');
+    await page.locator('.commerce-confirm-action button').click();
+    await expect.poll(() => orders.length).toBe(2);
+    expect(orders[1].customer_phone).toBe('+33612345678');
+    expect(sms).toBe(0);
+  });
+}
+
+
+for (const [country, code, national, expected, locale, orderType] of [
+  ['FR', '+33', '06 12 34 56 78', '+33612345678', 'he', 'pickup'],
+  ['IL', '+972', '050-234-5678', '+972502345678', 'fr', 'pickup'],
+  ['CH', '+41', '079 123 45 67', '+41791234567', 'fr', 'pickup'],
+  ['FR', '+33', '06 12 34 56 78', '+33612345678', 'fr', 'dine_in'],
+] as const) {
+  test(`customer phone country defaults to restaurant ${country} in ${orderType} · ${locale}`, async ({ page }, info) => {
+    await page.setViewportSize({ width: 390, height: 900 });
+    await mockCommerce(page, locale, { countryCode: country, currency: 'ILS' });
+    const orders: Record<string, unknown>[] = [];
+    await page.route('**/api/customer-api/orders?**', route => { orders.push(route.request().postDataJSON()); return route.fulfill({ status: 400, json: { error: 'Synthetic order capture' } }); });
+    await page.goto(`/order/checkout?restaurantId=9001&orderType=${orderType}`);
+    const phone = page.locator('form input[type="tel"]');
+    const countrySelect = phone.locator('..').locator('select');
+    await expect(countrySelect).toHaveValue(code);
+    await page.locator('form input[type="text"]').first().fill('Demo Guest');
+    await phone.fill(national);
+    await page.screenshot({ path: info.outputPath(`restaurant-country-${country}-${orderType}-${locale}.png`), fullPage: true });
+    await page.locator('.commerce-confirm-action button').click();
+    await expect.poll(() => orders.length).toBe(1);
+    expect(orders[0].customer_phone).toBe(expected);
+  });
+}
+
+test('customer phone country preserves manual selection when restaurant data refreshes', async ({ page }) => {
+  const options = { countryCode: 'FR' };
+  await mockCommerce(page, 'fr', options);
+  let submitted: Record<string, unknown> | undefined;
+  await page.route('**/api/customer-api/orders?**', route => { submitted = route.request().postDataJSON(); return route.fulfill({ status: 400, json: { error: 'Synthetic order capture' } }); });
+  await page.goto('/order/checkout?restaurantId=9001&orderType=pickup');
+  const phone = page.locator('form input[type="tel"]'); const country = phone.locator('..').locator('select');
+  await expect(country).toHaveValue('+33');
+  await country.selectOption('+44'); await phone.fill('020 7946 0018');
+  await page.locator('form input[type="text"]').first().fill('Demo Guest');
+  options.countryCode = 'IL';
+  await page.locator('.commerce-confirm-action button').click();
+  await expect.poll(() => submitted?.customer_phone).toBe('+442079460018');
+  await expect(country).toHaveValue('+44'); await expect(phone).toHaveValue('020 7946 0018');
+});
+
+for (const source of ['verified guest', 'account profile'] as const) {
+  test(`customer phone country restores ${source} independently of restaurant default`, async ({ page }) => {
+    await mockCommerce(page, 'fr', { countryCode: 'FR' });
+    if (source === 'verified guest') {
+      await page.addInitScript(() => localStorage.setItem('foody-guest-auth', JSON.stringify({ state: { sessions: { '9001': { phone: '+41791234567', proof: 'synthetic-proof', expiresAt: Date.now() + 300000, verifiedAt: Date.now() } } }, version: 0 })));
+    } else {
+      await page.route('**/api/customer-auth/**', route => route.fulfill({ json: { account: { id: 41, name: 'Demo Guest', email: 'guest@example.invalid', phone: '+41791234567' } } }));
+      await page.route('**/api/customer-api/me/checkout-profile?**', route => route.fulfill({ json: { profile: { name: 'Demo Guest', phone: '+41791234567', address: '', city: '', floor: '', apt: '', entry_code: '', delivery_notes: '' } } }));
+      await page.route('**/api/customer-api/payment-methods?**', route => route.fulfill({ json: { enabled: false, methods: [] } }));
+    }
+    await page.goto('/order/checkout?restaurantId=9001&orderType=pickup');
+    const phone = page.locator('form input[type="tel"]');
+    await expect(phone).toHaveValue('791234567');
+    await expect(phone.locator('..').locator('select')).toHaveValue('+41');
+  });
+}
+
+for (const scenario of ['numbered prediction', 'typed number', 'outside', 'retry'] as const) {
+  test(`delivery address autocomplete keeps the building after a single street selection · ${scenario}`, async ({ page }) => {
+    await mockCommerce(page, 'fr', { autocomplete: true, currency: 'ILS' });
+    await page.setViewportSize({ width: 390, height: 744 });
+    const street = 'Example Street', address = street + ' 14', city = 'Example City';
+    let confirmations = 0, checked = false;
+    await page.route('**/api/v1/public/address-autocomplete?**', route => route.fulfill({ json: { suggestions: [
+      { id: 'route', kind: 'prediction', address: scenario === 'typed number' ? street : address, city: city + ', Israel', lookup_token: 'fixture' }
+    ] } }));
+    await page.route('**/api/v1/public/address-autocomplete/resolve?**', route => route.fulfill({ json: { suggestion: { id: 'street', kind: 'street', street, address: street, city, token: '' } } }));
+    await page.route('**/api/v1/public/address-autocomplete/confirm?**', route => {
+      expect(route.request().postDataJSON()).toEqual({ address, city });
+      confirmations++;
+      if (scenario === 'retry' && confirmations === 1) return route.fulfill({ status: 503 });
+      return route.fulfill({ json: { suggestion: { id: 'manual-address', address, city, house_number: '14', token: 'synthetic-postal-proof' } } });
+    });
+    await page.route('**/api/v1/public/delivery/check?**', route => {
+      const params = new URL(route.request().url()).searchParams;
+      checked = params.get('city') === city && params.get('address')?.includes('14') === true;
+      expect(params.has('lat')).toBe(false);
+      return route.fulfill({ json: { resolved: true, deliverable: scenario !== 'outside', delivery_fee: 19, reason: scenario === 'outside' ? 'outside_zone' : '' } });
+    });
+    await page.goto('/order/checkout?restaurantId=9001&orderType=delivery');
+    await page.locator('.commerce-fulfillment-row').first().click();
+    await openGuestAddressFields(page);
+    const dialog = page.getByRole('dialog');
+    const field = dialog.getByRole('combobox');
+    await field.fill(address + ' ' + city);
+    await dialog.getByRole('option').click();
+    if (scenario === 'retry') {
+      await expect(dialog.getByRole('status')).toContainText('à nouveau');
+      await expect(field).toHaveValue(address + ' ' + city);
+      await dialog.getByRole('option').click();
+    }
+    await expect.poll(() => checked).toBe(true);
+    await expect(field).toHaveValue(address + ', ' + city);
+    expect(confirmations).toBe(scenario === 'retry' ? 2 : 1);
+    await expect(dialog.getByRole('button', { name: 'Confirmer cette adresse' })).toHaveCount(0);
+    if (scenario === 'outside') {
+      await expect(dialog.locator('.website-view-menu')).toBeDisabled();
+    } else {
+      await dialog.locator('.website-view-menu').click();
+      await expect(dialog).not.toBeVisible();
+      await expect(page.locator('.commerce-fulfillment-row').first()).toContainText(address);
+    }
+  });
+}
+
+test('delivery address autocomplete sends a map entrance only after the guest explicitly marks it', async ({ page }) => {
+  await mockCommerce(page, 'fr', { autocomplete: true, currency: 'ILS' });
+  await page.setViewportSize({ width: 390, height: 744 });
+  await page.route('**/api/v1/public/geocode?**', route => route.fulfill({ json: { found: true, lat: 32.2, lng: 34.8 } }));
+  const tile = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXKkAAAAASUVORK5CYII=';
+  await page.route('**/api/v1/public/delivery/map-config?**', route => route.fulfill({ json: { provider: 'google', tile_url: '/api/v1/public/delivery/map/google/{z}/{x}/{y}.png?restaurant_id=9001' } }));
+  await page.route('**/api/v1/public/delivery/map-viewport?**', route => route.fulfill({json:{copyright:'Synthetic map data'}}));
+  await page.route('**/api/v1/public/delivery/map/google/**',route=>route.fulfill({contentType:'image/png',body:Buffer.from(tile,'base64')}));
+  const sent: Record<string, unknown>[] = [];
+  await page.route('**/api/v1/public/address-autocomplete/confirm?**', route => {
+    const data = route.request().postDataJSON();
+    sent.push(data);
+    return sent.length === 1 ? route.fulfill({ status: 422, json: { error: 'address_entrance_mismatch' } })
+      : route.fulfill({ json: { suggestion: { id: 'manual-address', address: data.address, city: data.city, house_number: '14', token: 'test-address' } } });
+  });
+  await page.goto('/order/checkout?restaurantId=9001&orderType=delivery');
+  await page.locator('.commerce-fulfillment-row').first().click();
+  await openGuestAddressFields(page);
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Saisir l’adresse manuellement' }).click();
+  await dialog.getByLabel('Rue et numéro').fill('Example Row 14');
+  await dialog.getByLabel('Ville', { exact: true }).fill('Example City');
+  await dialog.getByRole('button', { name: 'Indiquer l’entrée sur la carte' }).click();
+  await expect(dialog.getByRole('button', { name: 'Confirmer cette adresse' })).toBeDisabled();
+  const zoom = dialog.locator('.leaflet-control-zoom-in');
+  const centre = dialog.getByRole('button', { name: 'Choisir le centre de la carte' });
+  // Move the map to building scale, then explicitly mark an offset from its centre.
+  await expect(zoom).toBeVisible();
+  await expect(async () => { if (await centre.isDisabled()) await zoom.click(); await expect(centre).toBeEnabled({ timeout: 350 }); }).toPass({ timeout: 12000 });
+  await dialog.locator('.leaflet-container').click({ position: { x: 180, y: 120 } });
+  await expect(dialog.getByText('Entrée indiquée sur la carte')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Confirmer cette adresse' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('Vérifiez l’entrée');
+  expect(sent[0]).toMatchObject({ address: 'Example Row 14', city: 'Example City', lat: expect.any(Number), lng: expect.any(Number) });
+  await dialog.getByRole('button', { name: 'Continuer avec l’adresse seule' }).click();
+  await dialog.getByRole('button', { name: 'Confirmer cette adresse' }).click();
+  await expect(dialog.getByRole('combobox')).toHaveValue('Example Row 14, Example City');
+  expect(sent[1]).toEqual({ address: 'Example Row 14', city: 'Example City' });
+});

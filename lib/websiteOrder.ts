@@ -1,8 +1,11 @@
 import { normalizeImageFraming } from "./imageFraming";
 import { websiteMediaUrl } from "./websiteComponents";
-import type { MenuData, MenuItem } from "./types";
+import type { MenuData, MenuGroup, MenuItem } from "./types";
+import type { WebsiteHeader } from "./websiteHeader";
 
 export type WebsiteOrderDesign = ReturnType<typeof normalizeWebsiteOrder>;
+
+const orderColorStyles = ["default", "style-1", "style-2", "style-3", "style-4", "style-5", "style-6"] as const;
 
 /** Normalizes page-local menu design without changing restaurant fulfillment rules. */
 export function normalizeWebsiteOrder(value: unknown) {
@@ -10,6 +13,7 @@ export function normalizeWebsiteOrder(value: unknown) {
     value && typeof value === "object" && !Array.isArray(value)
       ? (value as Record<string, unknown>)
       : {};
+  const serviceFirst = source.choose_before_menu === true;
   const bool = (key: string, fallback = true) =>
     typeof source[key] === "boolean" ? (source[key] as boolean) : fallback;
   const choice = <T extends string>(
@@ -65,6 +69,19 @@ export function normalizeWebsiteOrder(value: unknown) {
     const value = pixels(key, Number.NaN, maximum);
     return Number.isFinite(value) ? value : undefined;
   };
+  const layout = choice(
+    "layout",
+    ["list", "grid", "cards", "text", "single", "rows", "gallery"],
+    serviceFirst ? "gallery" : "list",
+  );
+  const mobileItemLayout = choice(
+    "mobile_item_layout",
+    ["inherit", "carousel"],
+    serviceFirst && layout === "gallery" ? "carousel" : "inherit",
+  );
+  const scroll = source.fulfillment_scroll;
+  const fulfillmentScroll: WebsiteHeader["fulfillment"]["scroll"] | undefined =
+    scroll === "inherit" || scroll === "sticky" || scroll === "none" ? scroll : undefined;
   return {
     colorPreset: choice("color_preset", ["site", "wolt"], "site"),
     categoryGap: pixels("category_gap", 20, 80),
@@ -74,20 +91,16 @@ export function normalizeWebsiteOrder(value: unknown) {
     itemTitleText: text("item_title", "inherit"),
     itemPriceText: text("item_price", "inherit"),
     itemDescriptionText: text("item_description", "inherit"),
-    layout: choice(
-      "layout",
-      ["list", "grid", "cards", "text", "single", "rows"],
-      "list",
-    ),
-    columns: Math.min(4, Math.max(1, Math.floor(Number(source.columns) || 2))),
+    layout,
+    columns: Math.min(4, Math.max(1, Math.floor(Number(source.columns) || (serviceFirst ? 3 : 2)))),
     contentWidth: choice("content_width", ["standard", "wide"], "standard"),
     categoryShape: choice(
       "category_shape",
       ["plain", "underline", "rounded", "pill"],
-      source.card_style === "filled" ? "pill" : "plain",
+      serviceFirst ? "underline" : source.card_style === "filled" ? "pill" : "plain",
     ),
     stickyCategories: bool("sticky_categories"),
-    showAvailabilityFilter: bool("show_availability_filter"),
+    showAvailabilityFilter: bool("show_availability_filter", !serviceFirst),
     background:
       typeof source.background === "string" &&
       /^#[\da-f]{6}$/i.test(source.background)
@@ -132,7 +145,7 @@ export function normalizeWebsiteOrder(value: unknown) {
     itemAspectRatio: choice(
       "item_aspect_ratio",
       ["1/1", "3/2", "2/3", "4/3", "3/4", "16/9", "9/16"],
-      "4/3",
+      "16/9",
     ),
     itemImageFit: choice("item_image_fit", ["cover", "contain"], "cover"),
     itemLayout: choice("item_layout", ["standard", "cover"], "standard"),
@@ -140,7 +153,7 @@ export function normalizeWebsiteOrder(value: unknown) {
     itemRadius: choice("item_radius", ["square", "soft", "rounded"], "soft"),
     itemColorStyle: choice("item_color_style", ["default", "style-1", "style-2", "style-3", "style-4", "style-5", "style-6"], "default"),
     showCategories: bool("show_categories"),
-    showSearch: bool("show_search"),
+    showSearch: bool("show_search", !serviceFirst),
     showCategoryTitles: bool("show_category_titles"),
     showImages: bool("show_images"),
     showItemTitles: bool("show_item_titles"),
@@ -174,7 +187,7 @@ export function normalizeWebsiteOrder(value: unknown) {
       ["square", "soft", "rounded"],
       "square",
     ),
-    itemAction: choice("item_action", ["none", "cutout"], "none"),
+    itemAction: choice("item_action", ["none", "cutout", "button"], serviceFirst && (layout === "gallery" || mobileItemLayout === "carousel") ? "button" : "none"),
     showBanner: bool("show_banner"),
     bannerHeight: choice(
       "banner_height",
@@ -183,18 +196,64 @@ export function normalizeWebsiteOrder(value: unknown) {
     ),
     showTitle: bool("show_title", false),
     showFulfillment: bool("show_fulfillment"),
+    fulfillmentScroll,
     promptOnEntry: bool("prompt_on_entry"),
+    chooseBeforeMenu: serviceFirst,
+    mobileHeaderLayout: choice("mobile_header_layout", ["standard", "compact"], serviceFirst ? "compact" : "standard"),
+    mobileHeaderColorStyle: choice("mobile_header_color_style", orderColorStyles, "default"),
+    fulfillmentPanels: bool("fulfillment_panels", serviceFirst),
+    preorderReminder: bool("preorder_reminder", serviceFirst),
+    mobileItemLayout,
+    headerSearchPlacement: choice("header_search_placement", ["inherit", "menu", "hidden"], serviceFirst ? "menu" : "inherit"),
+    hideHeaderCart: bool("hide_header_cart", serviceFirst),
+    infoInMenu: bool("info_in_menu", serviceFirst),
+    languageInMenu: bool("language_in_menu", serviceFirst),
     itemImageFrames: Object.fromEntries(Object.entries(source.item_image_frames && typeof source.item_image_frames === "object" && !Array.isArray(source.item_image_frames) ? source.item_image_frames : {}).flatMap(([id, value]) => { const framing = normalizeImageFraming(value); return /^\d+$/.test(id) && framing ? [[id, framing]] : []; })) as Record<string, NonNullable<ReturnType<typeof normalizeImageFraming>>>,
     modalCover: bool("modal_cover"),
     modalCoverUrl: websiteMediaUrl(source.modal_cover_url) || undefined,
     modalCoverFraming: normalizeImageFraming(source.modal_cover_framing),
     backgroundImageFraming: normalizeImageFraming(source.background_image_framing),
     modalLogo: bool("modal_logo"),
-    fulfillmentColorStyle: choice("fulfillment_color_style", ["default", "style-1", "style-2", "style-3", "style-4", "style-5", "style-6"], "default"),
+    entryColorStyle: choice("entry_color_style", orderColorStyles, "default"),
+    fulfillmentColorStyle: choice("fulfillment_color_style", orderColorStyles, "default"),
+    stepColorStyles: {
+      pickup: choice("pickup_step_color_style", orderColorStyles, "default"),
+      delivery: choice("delivery_step_color_style", orderColorStyles, "default"),
+    },
   };
 }
 
-/** Projects public menu groups only; ungrouped catalogue items and tour entries never leak into this menu. */
+type WebsiteOrderGroup = MenuGroup & { items: MenuItem[] };
+
+/** Places groups under visible parents, in menu order, with paths to each group with items. */
+export function websiteOrderBranches(groups: WebsiteOrderGroup[]) {
+  const byId = new Map(groups.map((group) => [group.id, group]));
+  const children = new Map<string | undefined, WebsiteOrderGroup[]>();
+  for (const group of groups) {
+    const parent = group.parentId && byId.has(group.parentId) ? group.parentId : undefined;
+    const siblings = children.get(parent) ?? [];
+    siblings.push(group);
+    children.set(parent, siblings);
+  }
+  const visited = new Set<string>();
+  function branch(group: WebsiteOrderGroup) {
+    const sections: { group: WebsiteOrderGroup; path: WebsiteOrderGroup[] }[] = [];
+    function walk(current: WebsiteOrderGroup, path: WebsiteOrderGroup[]) {
+      if (visited.has(current.id)) return;
+      visited.add(current.id);
+      if (current.items.length) sections.push({ group: current, path });
+      for (const child of children.get(current.id) ?? []) walk(child, [...path, child]);
+    }
+    walk(group, []);
+    return { group, sections };
+  }
+  const branches = (children.get(undefined) ?? []).map(branch);
+  // Legacy cyclic data still has a reachable entry point for every visible item.
+  for (const group of groups) if (!visited.has(group.id)) branches.push(branch(group));
+  return branches.filter(({ sections }) => sections.length);
+}
+
+/** Projects public items and retains their visible ancestors for category navigation. */
 export function websiteOrderMenus(
   menus: MenuData[],
   query = "",
@@ -203,31 +262,31 @@ export function websiteOrderMenus(
   const needle = query.trim().toLocaleLowerCase();
   return menus
     .filter((menu) => !menu.tour)
-    .map((menu) => ({
-      ...menu,
-      groups: menu.groups
-        .map((group) => ({
-          ...group,
-          items: menu.items.filter(
-            (item) =>
-              String(item.groupId) === String(group.id) &&
-              !item.comboOnly &&
-              item.availabilityState !== "hidden" &&
-              (!availableOnly ||
-                (item.available !== false &&
-                  item.availabilityState !== "sold_out")) &&
-              (!needle ||
-                `${item.name} ${item.description ?? ""} ${Object.values(
-                  item.translations ?? {},
-                )
-                  .map((v) => JSON.stringify(v))
-                  .join(" ")}`
-                  .toLocaleLowerCase()
-                  .includes(needle)),
-          ),
-        }))
-        .filter((group) => group.items.length > 0),
-    }))
+    .map((menu) => {
+      const itemsByGroup = new Map<string, MenuItem[]>();
+      for (const item of menu.items) {
+        if (item.comboOnly || item.availabilityState === "hidden" || (availableOnly && !websiteItemAvailable(item))) continue;
+        if (needle && !`${item.name} ${item.description ?? ""} ${Object.values(item.translations ?? {}).map((value) => JSON.stringify(value)).join(" ")}`.toLocaleLowerCase().includes(needle)) continue;
+        const id = String(item.groupId);
+        const items = itemsByGroup.get(id) ?? [];
+        items.push(item);
+        itemsByGroup.set(id, items);
+      }
+      const byId = new Map(menu.groups.map((group) => [String(group.id), group]));
+      const retained = new Set<string>();
+      for (const id of itemsByGroup.keys()) {
+        let group = byId.get(id);
+        while (group && !retained.has(String(group.id))) {
+          retained.add(String(group.id));
+          group = group.parentId ? byId.get(group.parentId) : undefined;
+        }
+      }
+      return {
+        ...menu,
+        groups: menu.groups.filter((group) => retained.has(String(group.id)))
+          .map((group) => ({ ...group, id: String(group.id), items: itemsByGroup.get(String(group.id)) ?? [] })),
+      };
+    })
     .filter((menu) => menu.groups.length > 0);
 }
 
@@ -248,6 +307,7 @@ const copy = {
     increase: "Increase quantity",
     notAvailable: "Not available",
     categories: "Categories",
+    subcategories: "Subgroups in {group}",
     all: "All items",
     availabilityFilter: "Availability filter",
     available: "Available items",
@@ -255,6 +315,16 @@ const copy = {
     pickup: "Pickup",
     delivery: "Delivery",
     pickupTitle: "Pickup at the restaurant",
+    startOrder: "How would you like to order?",
+    chooseMode: "Choose pickup or delivery",
+    catalogueTitle: "Menu",
+    cataloguePickup: "Pickup",
+    changeMode: "Change order method",
+    pickupCard: "Pick up at the restaurant",
+    deliveryCard: "Get it delivered to your address",
+    backToService: "Back to order options",
+    preorderReminder: "Preorder in progress",
+    preorderCheckDate: "Check the date and time before placing your order.",
     pickupWhen: "Pickup time",
     noPickupTimes: "No pickup times are currently available.",
     loadingTimes: "Loading pickup times…",
@@ -262,6 +332,7 @@ const copy = {
     addressField: "Delivery address",
     view: "View menu",
     confirmPickup: "Confirm pickup",
+    confirmDelivery: "Confirm address",
     update: "Update changes",
     change: "Change",
     info: "Store info",
@@ -275,7 +346,13 @@ const copy = {
     deliveryTo: "Deliver to",
     noResults: "No items found",
     changeBranch: "Choose another location",
+    searchBranch: "Search by location or address",
+    branchError: "Unable to load pickup locations.",
+    noBranches: "No matching pickup locations.",
+    branchCartWarning: "Changing location will empty your current cart.",
     schedule: "Schedule order",
+    pickupTime: "Pickup time",
+    deliveryTime: "Delivery time",
     scheduleError: "Unable to load available times.",
     retry: "Try again",
     noMinimum: "No minimum",
@@ -288,6 +365,7 @@ const copy = {
     increase: "Augmenter la quantité",
     notAvailable: "Indisponible",
     categories: "Catégories",
+    subcategories: "Sous-groupes de {group}",
     all: "Tous les articles",
     availabilityFilter: "Filtre de disponibilité",
     available: "Articles disponibles",
@@ -295,6 +373,16 @@ const copy = {
     pickup: "Retrait",
     delivery: "Livraison",
     pickupTitle: "Retrait sur place",
+    startOrder: "Comment souhaitez-vous commander ?",
+    chooseMode: "Choisir retrait ou livraison",
+    catalogueTitle: "La carte",
+    cataloguePickup: "À emporter",
+    changeMode: "Changer de mode",
+    pickupCard: "À retirer au restaurant",
+    deliveryCard: "Livrée à votre adresse",
+    backToService: "Retour au choix du mode",
+    preorderReminder: "Précommande en cours",
+    preorderCheckDate: "Vérifiez la date et l’heure avant de passer commande.",
     pickupWhen: "Retrait prévu",
     noPickupTimes: "Aucun créneau de retrait n’est disponible pour le moment.",
     loadingTimes: "Chargement des créneaux de retrait…",
@@ -302,6 +390,7 @@ const copy = {
     addressField: "Adresse de livraison",
     view: "Voir le menu",
     confirmPickup: "Confirmer le retrait",
+    confirmDelivery: "Confirmer l’adresse",
     update: "Enregistrer les modifications",
     change: "Modifier",
     info: "Infos sur l’établissement",
@@ -314,7 +403,13 @@ const copy = {
     deliveryTo: "Livraison à",
     noResults: "Aucun article trouvé",
     changeBranch: "Choisir un autre établissement",
+    searchBranch: "Rechercher par nom ou adresse",
+    branchError: "Impossible de charger les points de retrait.",
+    noBranches: "Aucun point de retrait ne correspond.",
+    branchCartWarning: "Changer d’établissement videra le panier actuel.",
     schedule: "Programmer la commande",
+    pickupTime: "Heure de retrait",
+    deliveryTime: "Heure de livraison",
     scheduleError: "Impossible de charger les créneaux.",
     retry: "Réessayer",
     noMinimum: "Aucun minimum",
@@ -327,6 +422,7 @@ const copy = {
     increase: "הגדלת הכמות",
     notAvailable: "לא זמין",
     categories: "קטגוריות",
+    subcategories: "קבוצות משנה בתוך {group}",
     all: "כל הפריטים",
     availabilityFilter: "סינון לפי זמינות",
     available: "פריטים זמינים",
@@ -334,6 +430,16 @@ const copy = {
     pickup: "איסוף",
     delivery: "משלוח",
     pickupTitle: "איסוף עצמי מהמסעדה",
+    startOrder: "איך תרצו להזמין?",
+    chooseMode: "בחירת איסוף או משלוח",
+    catalogueTitle: "התפריט",
+    cataloguePickup: "איסוף עצמי",
+    changeMode: "שינוי אופן ההזמנה",
+    pickupCard: "איסוף עצמי מהמסעדה",
+    deliveryCard: "משלוח לכתובת שלכם",
+    backToService: "חזרה לבחירת אופן ההזמנה",
+    preorderReminder: "הזמנה מראש",
+    preorderCheckDate: "בדקו את התאריך והשעה לפני ביצוע ההזמנה.",
     pickupWhen: "מועד האיסוף",
     noPickupTimes: "אין כרגע מועדי איסוף זמינים.",
     loadingTimes: "טוען מועדי איסוף…",
@@ -341,6 +447,7 @@ const copy = {
     addressField: "כתובת למשלוח",
     view: "הצגת תפריט",
     confirmPickup: "אישור האיסוף",
+    confirmDelivery: "אישור הכתובת",
     update: "עדכון השינויים",
     change: "שינוי",
     info: "פרטי הסניף",
@@ -353,7 +460,13 @@ const copy = {
     deliveryTo: "משלוח ל־",
     noResults: "לא נמצאו פריטים",
     changeBranch: "בחירת סניף אחר",
+    searchBranch: "חיפוש לפי שם סניף או כתובת",
+    branchError: "לא ניתן לטעון את סניפי האיסוף.",
+    noBranches: "לא נמצאו סניפי איסוף מתאימים.",
+    branchCartWarning: "מעבר לסניף אחר ירוקן את סל הקניות הנוכחי.",
     schedule: "תזמון הזמנה",
+    pickupTime: "שעת האיסוף",
+    deliveryTime: "שעת המשלוח",
     scheduleError: "לא ניתן לטעון את השעות הזמינות.",
     retry: "נסו שוב",
     noMinimum: "ללא מינימום",

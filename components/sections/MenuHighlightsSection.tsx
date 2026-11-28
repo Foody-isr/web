@@ -4,7 +4,8 @@ import { useEffect, useState, useRef, type CSSProperties } from "react";
 import { FramedImage as Image } from "@/components/website-v3/FramedImage";
 import Link from "next/link";
 import { fetchMenu } from "@/services/api";
-import { useCurrency, useI18n } from "@/lib/i18n";
+import { localizedCopy, useCurrency, useI18n } from "@/lib/i18n";
+import type { MobileLocale } from "@/lib/mobileExperience";
 import { useMenuLanguage } from "@/lib/menu-language";
 import { tField } from "@/lib/translations";
 import { websiteContentUrl } from "@/lib/websiteComponents";
@@ -24,6 +25,7 @@ import {
   featuredCarouselOffset,
   featuredEligibleItems,
   featuredItemsDesign,
+  featuredItemImageBackground,
 } from "@/lib/websiteFeaturedItems";
 import type { MenuItem } from "@/lib/types";
 import type { SectionProps } from "./SectionRenderer";
@@ -84,10 +86,14 @@ export function selectFeaturedMenuItems(
 }
 
 /** Renders the catalogue carousel/grid and the distinct text-card menu section. */
-export function MenuHighlightsSection({ section, restaurant }: SectionProps) {
+export function MenuHighlightsSection({ section, restaurant, appHome }: SectionProps & {
+  appHome?: { orderHref: string; locale: MobileLocale; period?: string };
+}) {
   const { money } = useCurrency();
-  const { t } = useI18n();
-  const { menuLocale } = useMenuLanguage();
+  const i18n = useI18n();
+  const t = appHome ? (key: string) => localizedCopy(appHome.locale, key) : i18n.t;
+  const { menuLocale: siteMenuLocale } = useMenuLanguage();
+  const menuLocale = appHome?.locale ?? siteMenuLocale;
   const preview = usePreviewMode();
   const router = useRouter();
   const [selectedItem, setSelectedItem] = useState<MenuItem | null>(null);
@@ -107,7 +113,7 @@ export function MenuHighlightsSection({ section, restaurant }: SectionProps) {
   const carousel = !isMenu && section.layout === "carousel";
   const bg = getSectionBg(settings);
   const palette = menuHighlightsStyleVariables(settings);
-  const orderUrl = `/r/${restaurant.slug || restaurant.id}/order`;
+  const orderUrl = appHome?.orderHref ?? `/r/${restaurant.slug || restaurant.id}/order`;
   const itemKey = Array.isArray(content.item_ids)
     ? content.item_ids.map(Number).filter(Number.isFinite).join(",")
     : "";
@@ -265,12 +271,15 @@ export function MenuHighlightsSection({ section, restaurant }: SectionProps) {
       : {}),
     ...(palette["--highlight-text"] ? { color: "var(--highlight-text)" } : {}),
     "--featured-columns": design.columns,
+    "--featured-mobile-columns": design.mobileColumns,
     "--featured-gap": `${design.spacing}px`,
+    "--featured-row-gap": `${design.rowSpacing}px`,
+    "--featured-content-width": `${design.contentMaxWidth}px`,
     "--featured-size": `${design.imageSize}px`,
   } as CSSProperties;
 
   const cards = (clone = false) =>
-    shown.map((item) => {
+    shown.map((item, index) => {
       const range = isByWeight(item)
         ? { min: weightEstimatePrice(item), max: weightEstimatePrice(item) }
         : itemDisplayPriceRange(item);
@@ -282,7 +291,7 @@ export function MenuHighlightsSection({ section, restaurant }: SectionProps) {
           href={
             item.itemType === "combo"
               ? orderUrl
-              : `${orderUrl}?item=${encodeURIComponent(item.id)}`
+              : `${orderUrl}${orderUrl.includes("?") ? "&" : "?"}item=${encodeURIComponent(item.id)}`
           }
           tabIndex={clone || placeholder ? -1 : undefined}
           onClick={(event) => {
@@ -299,12 +308,13 @@ export function MenuHighlightsSection({ section, restaurant }: SectionProps) {
             if (!placeholder) setSelectedItem(item);
           }}
           className="website-featured-card"
+          data-item-id={item.id}
           aria-label={name}
         >
           {design.showImages && (
             <div
               className="website-featured-image"
-              style={{ aspectRatio: design.imageRatio }}
+              style={{ aspectRatio: design.imageRatio, backgroundColor: featuredItemImageBackground(design, item.id, index) }}
             >
               {item.imageUrl ? (
                 <Image
@@ -321,13 +331,18 @@ export function MenuHighlightsSection({ section, restaurant }: SectionProps) {
               ) : (
                 <CutleryPlaceholder />
               )}
+              {design.presentation === "campaign" && design.showButtons && !appHome && (
+                <span className="website-featured-button website-featured-overlay-button">
+                  {String(content.item_button_text || t("websiteOrderNow"))}
+                </span>
+              )}
             </div>
           )}
           <div className="website-featured-copy">
             {design.showItemTitles && (
               <h3
                 style={{
-                  fontFamily: isMenu
+                  fontFamily: isMenu || appHome
                     ? "var(--font-display)"
                     : "var(--font-body)",
                   ...getFieldStyle(settings, "item_title"),
@@ -358,9 +373,9 @@ export function MenuHighlightsSection({ section, restaurant }: SectionProps) {
                 item.availabilityState === "sold_out") && (
                 <span className="website-featured-badge">{t("soldOut")}</span>
               )}
-            {design.showButtons && (
+            {design.showButtons && (design.presentation !== "campaign" || appHome) && (
               <span className="website-featured-button">
-                {String(content.item_button_text || t("websiteOrderNow"))}
+                {String(content.item_button_text || t(appHome ? "mobileHomeDiscover" : "websiteOrderNow"))}
               </span>
             )}
           </div>
@@ -377,11 +392,14 @@ export function MenuHighlightsSection({ section, restaurant }: SectionProps) {
         data-kind={isMenu ? "menu" : "items"}
         data-layout={carousel ? "carousel" : "grid"}
         data-full-width={design.fullWidth}
+        data-presentation={design.presentation}
+        data-app-home-featured={!!appHome || undefined}
       >
       {bg.media}
-        {((design.showTitle && content.title) ||
+        {(appHome?.period || (design.showTitle && content.title) ||
           (design.showSubtitle && content.subtitle)) && (
           <header className="website-featured-heading">
+            {appHome?.period && <p className="mobile-home-period">{appHome.period}</p>}
             {design.showTitle && content.title && (
               <h2
                 data-editor-field="title"
@@ -491,6 +509,7 @@ export function MenuHighlightsSection({ section, restaurant }: SectionProps) {
           variantName,
           variantPrice,
           variantNote,
+          optionSelections,
         ) => {
           if (
             !orderingAvailable ||
@@ -501,13 +520,11 @@ export function MenuHighlightsSection({ section, restaurant }: SectionProps) {
           const cart = useCartStore.getState();
           if (
             cart.lines.length &&
-            (cart.restaurantId !== String(restaurant.id) ||
-              !cart.canAdd(undefined)) &&
+            cart.restaurantId !== String(restaurant.id) &&
             !window.confirm(t("websiteFeaturedReplaceCart"))
           )
             return;
           cart.setContext(String(restaurant.id), currency);
-          cart.setTour(undefined);
           cart.addItem(
             item,
             quantity,
@@ -517,6 +534,7 @@ export function MenuHighlightsSection({ section, restaurant }: SectionProps) {
             variantName,
             variantPrice,
             variantNote,
+            optionSelections,
           );
           router.push(orderUrl);
         }}

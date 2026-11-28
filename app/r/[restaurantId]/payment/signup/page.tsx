@@ -71,7 +71,7 @@ function SignupReturn({ restaurantId }: { restaurantId: string }) {
           submitted.current = true;
           setStage("charging");
           try {
-            const charged = await chargeSavedPaymentMethod(orderId, scope, response.payment_method_token_id, controller.signal);
+            const charged = await chargeSavedPaymentMethod(orderId, scope, response.payment_method_token_id, controller.signal, 'verifone');
             if (!active) return;
             if (charged.declined) { router.replace(buildPaymentFailureURL(scope, orderId, receipt)); return; }
           } catch {

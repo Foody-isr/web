@@ -1,14 +1,23 @@
 "use client";
+import { eventOrderCopy } from "@/lib/event-order-copy";
+import { LifecycleFacts } from "@/components/OrderLifecycleFacts";
+import { guestOrderPayment, openHostedOrderPayment } from "@/lib/payment-return";
+import { commerceProvider } from "@/lib/sentry";
+import { formatLifecycleV2Money } from "@/lib/order-lifecycle-v2";
+import { LoyaltyPaymentResume } from "./LoyaltyPaymentResume";
+import { loyaltyCheckoutEnabled,isLoyaltyCheckoutPath } from "@/lib/loyalty-checkout";
 import { OrderDeliveryPromise } from "@/components/OrderDeliveryPromise";
+import { useMobileLoyalty } from "@/components/website-v3/MobileExperience";
+import type { MobileExperience } from "@/lib/mobileExperience";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { CommerceAppearanceScope } from "@/components/CommerceAppearanceScope";
 import { formatMoney } from "@/lib/constants";
-import { initPayment, fetchMenu } from "@/services/api";
+import { ApiError, initPayment, fetchMenu, fetchOrder } from "@/services/api";
 import type {
   CheckoutConfig,
   ConfirmationConfig,
@@ -27,6 +36,30 @@ import { ConfirmationDeliveryCard } from "@/components/ConfirmationDeliveryCard"
 import { InstallPrompt } from "@/components/InstallPrompt";
 import { CustomerSignIn } from "@/components/CustomerSignIn";
 import { useGuestAccount } from "@/store/useGuestAccount";
+import { VerifoneOrderPayment } from "@/components/VerifoneOrderPayment";
+
+function confirmationPaymentTitle(orderStatus: OrderResponse["orderStatus"], cancelled: boolean, state: string) {
+  if (orderStatus === "rejected") return "receiptRejected";
+  if (cancelled) return "statusCancelled";
+  if (orderStatus === "refunded") return "paymentRefunded";
+  switch (state) {
+    case "paid":
+    case "authorized": return undefined;
+    case "pending":
+    case "unpaid": return "orderAwaitingPayment";
+    case "partially_paid": return "paymentPartiallyPaid";
+    case "refunded": return "paymentRefunded";
+    case "partially_refunded": return "paymentPartiallyRefunded";
+    default: return "paymentUnknown";
+  }
+}
+
+function mergeOrderRead(previous: OrderResponse, update: OrderResponse): OrderResponse {
+  const next = { ...previous, ...update };
+  if (previous.lifecycleV2 && previous.lifecycleV2.kind !== "legacy" && (!update.lifecycleV2 || update.lifecycleV2.kind === "legacy")) next.lifecycleV2 = { kind: "unavailable" };
+  if (previous.lifecycle && previous.lifecycle.kind !== "legacy" && (!update.lifecycle || update.lifecycle.kind === "legacy")) next.lifecycle = { kind: "unavailable" };
+  return next;
+}
 
 type Props = {
   order: OrderResponse;
@@ -51,6 +84,8 @@ type Props = {
   logoUrl?: string;
   restaurantPhone?: string;
   preview?: boolean;
+  mobileInstallation?: MobileExperience["installation"];
+  restaurantSlug?: string;
 };
 
 /**
@@ -76,9 +111,16 @@ export function ConfirmationPageClient({
   logoUrl,
   restaurantPhone,
   preview = false,
+  mobileInstallation,
+  restaurantSlug,
 }: Props) {
-  const { t, direction } = useI18n();
+  const { t, direction, locale } = useI18n();
+  const loyaltyMode = useMobileLoyalty(Number(restaurantId), mobileInstallation?.benefit === "loyalty" && mobileInstallation.confirmation, preview);
   const params = useSearchParams();
+  const [liveLoyalty,setLiveLoyalty]=useState(false);
+ useEffect(()=>{setLiveLoyalty(window.self===window.top&&!params.has("preview"))},[params]);
+  const request=params.get("loyaltyRequestId");
+  const loyaltyRequest=liveLoyalty&&!params.has("preview")&&!preview&&loyaltyCheckoutEnabled&&request&&isLoyaltyCheckoutPath(`loyalty/checkouts/${request}`)?request:null;
   const account = useGuestAccount(state => state.account);
   const { data: menu } = useQuery({
     queryKey: ["confirmation-menu", restaurantId],
@@ -89,34 +131,56 @@ export function ConfirmationPageClient({
   // a round trip through the server-rendered page.
   const [liveOrder, setLiveOrder] = useState(order);
   const [paymentLoading, setPaymentLoading] = useState(false);
-  const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [paymentError, setPaymentError] = useState<"unavailable" | "checking" | null>(null);
+  const openingPayment = useRef(false);
+  const [cardSaveFailed, setCardSaveFailed] = useState(false);
+  const refreshDirectPayment = useCallback((saveFailed?: boolean) => {
+    if (saveFailed) setCardSaveFailed(true);
+    void fetchOrder(orderId, restaurantId, token).then(setLiveOrder).catch(() => {
+      // The payment panel still shows the verified payment status.
+    });
+  }, [orderId, restaurantId, token]);
 
   // Use the owner's config when present; otherwise the default keeps the page
   // usable for restaurants that haven't customised anything yet.
   const config = confirmationConfig ?? DEFAULT_CONFIRMATION_CONFIG;
 
-  const paymentNeeded =
-    order.paymentMethod !== "cash" &&
-    (order.paymentStatus === "pending" ||
-      (order.paymentStatus === "unpaid" &&
-        (order.orderType === "pickup" || order.orderType === "delivery")));
+  const { lifecycle: lifecycleV2, state: paymentState, cancelled, closed: closedOrder, canPay: paymentNeeded, guaranteePending } = guestOrderPayment(liveOrder);
+  const prepaid = !preview && liveOrder.eventConfig?.payment_mode !== "none" && (liveOrder.paymentMethod === "pay_now" || liveOrder.directCard);
+  const awaitingPayment = prepaid && !closedOrder && (paymentState === "pending" || paymentState === "unpaid");
+  const directPaymentPending = awaitingPayment && liveOrder.directCard && !!token;
+  const paymentTitle = guaranteePending && !closedOrder ? "cashGuaranteeCheckoutTitle" : prepaid ? confirmationPaymentTitle(liveOrder.orderStatus, cancelled, paymentState) : undefined;
+  const pageUnavailable = params.get("paymentPage") === "unavailable";
+  const paymentSubtitle = awaitingPayment && !directPaymentPending
+    ? t(pageUnavailable && !paymentError ? "orderPaymentPageUnavailable" : "orderPaymentNotConfirmed")
+    : undefined;
+  const orderMoney = (amount: number) => lifecycleV2 ? lifecycleV2.payment.amounts.currency && lifecycleV2.payment.amounts.minor_unit_exponent !== null ? formatMoney(amount, lifecycleV2.payment.amounts.currency, { decimals: lifecycleV2.payment.amounts.minor_unit_exponent }) : t("lifecycleV2AmountUnknown") : liveOrder.lifecycleV2?.kind === "unavailable" ? t("lifecycleV2AmountUnknown") : formatMoney(amount, order.currency);
 
   const handlePayNow = async () => {
-    if (preview) return;
+    if (preview || !paymentNeeded || openingPayment.current) return;
+    if (paymentError === "checking") {
+      window.location.reload();
+      return;
+    }
+    openingPayment.current = true;
     setPaymentLoading(true);
     setPaymentError(null);
     try {
-      const result = await initPayment(orderId, restaurantId, receiptToken);
+      // A webhook can settle the order while this tab is at the provider.
+      const fresh = mergeOrderRead(liveOrder, await fetchOrder(orderId, restaurantId, token ?? receiptToken));
+      setLiveOrder(fresh);
+      if (!guestOrderPayment(fresh).canPay || fresh.directCard) return;
+      if (token && fresh.receiptToken !== token) { setPaymentError("checking"); return; }
+      const result = await initPayment(orderId, restaurantId, token ?? receiptToken, commerceProvider(fresh.paymentMethod));
       if (result.paymentUrl) {
-        window.location.href = result.paymentUrl;
+        openHostedOrderPayment(result.paymentUrl, window.location.href);
       } else {
-        setPaymentError(t("paymentServiceUnavailable"));
+        setPaymentError("unavailable");
       }
     } catch (error: unknown) {
-      const msg =
-        error instanceof Error ? error.message : t("failedToInitPayment");
-      setPaymentError(msg);
+      setPaymentError(error instanceof ApiError && error.status !== 409 ? "unavailable" : "checking");
     } finally {
+      openingPayment.current = false;
       setPaymentLoading(false);
     }
   };
@@ -148,26 +212,58 @@ export function ConfirmationPageClient({
           <span />
         </div>
         <div className="confirmation-content">
-          {liveOrder.externalMetadata?.card_save_status === "unavailable" && <p role="status" className="commerce-notice mb-5">{t("cardSaveUnavailable")}</p>}
+          {(liveOrder.externalMetadata?.card_save_status === "unavailable" || paymentState === "paid" &&
+            (cardSaveFailed || params.get("cardSave") === "unavailable")) && <p role="status" className="commerce-notice mb-5">{t("cardSaveUnavailable")}</p>}
           <section className="confirmation-intro">
             <span className="confirmation-status-dot" aria-hidden="true" />
             <div className="min-w-0">
               <ConfirmationHeader
-                config={confirmationConfig}
-                fallbackTitle={t("orderConfirmedTitle")}
-                fallbackSubtitle={t("orderConfirmedSubtitle")}
+                config={paymentTitle ? undefined : confirmationConfig}
+                fallbackTitle={t(paymentTitle ?? "orderConfirmedTitle")}
+                fallbackSubtitle={paymentTitle ? paymentSubtitle : t("orderConfirmedSubtitle")}
               />
               <p className="commerce-muted mt-3 text-sm">
                 {t("order")} #{orderId}
               </p>
             </div>
           </section>
-          {order.paymentStatus === "authorized" && (
+          {directPaymentPending && <div className="mb-6">
+            <VerifoneOrderPayment orderId={orderId} restaurantId={restaurantId} receiptToken={token} merchantName={restaurantName}
+              total={liveOrder.total} onPaid={refreshDirectPayment} />
+          </div>}
+          {paymentNeeded && !loyaltyRequest && !liveOrder.directCard && (
+            <div className="mb-6 space-y-2">
+              <button
+                onClick={handlePayNow}
+                disabled={paymentLoading}
+                className="commerce-primary"
+              >
+                {t(paymentLoading ? "processing" : paymentError === "checking" ? "verifonePaymentDetails" : guaranteePending ? "resumeCardGuarantee" : "payNow")}
+              </button>
+              {paymentError && (
+                <p role="alert" className="text-sm text-[var(--error)]">
+                  {t(paymentError === "checking" ? "verifonePaymentVerification" : "orderPaymentPageUnavailable")}
+                </p>
+              )}
+            </div>
+          )}
+          {!preview && !directPaymentPending && !paymentNeeded && (!tableId || !mobileInstallation) && (
+            <InstallPrompt
+              restaurantId={restaurantId}
+              restaurantName={restaurantName}
+              restaurantSlug={restaurantSlug}
+              logoUrl={logoUrl}
+              installation={mobileInstallation}
+              loyaltyMode={loyaltyMode}
+            />
+          )}
+          {paymentState === "authorized" && (
             <div role="status" className="mb-6 space-y-2 border-y border-[var(--divider)] py-5 text-sm leading-6">
               <p className="font-semibold">{t("paymentAuthorized")}</p>
               <p className="text-[var(--text-muted)]">{t("paymentAuthorizedMessage")}</p>
             </div>
           )}
+          {liveOrder.eventConfig&&<section className="mb-6 space-y-3 border-y border-[var(--divider)] py-5"><h2 className="font-semibold">{eventOrderCopy[locale].information}</h2><dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">{(['name','guests','event_date','event_time','venue','contact','notes'] as const).map(key=>liveOrder.eventConfig?.[key]?<div key={key}><dt className="commerce-muted">{eventOrderCopy[locale][key]}</dt><dd className="whitespace-pre-wrap">{liveOrder.eventConfig[key]}</dd></div>:null)}<div><dt className="commerce-muted">{eventOrderCopy[locale].remaining}</dt><dd>{orderMoney(Math.max(0,liveOrder.total-Number(liveOrder.externalMetadata?.paid_amount??(liveOrder.paymentStatus==='paid'?liveOrder.total:0))))}</dd></div></dl></section>}
           <OrderDeliveryPromise order={liveOrder} restaurantId={restaurantId} receiptToken={receiptToken} preview={preview} />
           {!preview && (order.paymentStatus === "paid" || order.paymentStatus === "authorized") && account?.email_verified === false && <section data-checkout-email-verification className="mb-6 space-y-3 border-y border-[var(--divider)] py-5 text-sm leading-relaxed">
             <p className="text-[var(--text-muted)]">{t("checkoutEmailVerifyLater")}</p>
@@ -229,15 +325,15 @@ export function ConfirmationPageClient({
                       ))}
                     </div>
                     <span className="shrink-0 tabular-nums">
-                      {formatMoney(item.total, order.currency)}
+                      {orderMoney(item.total)}
                     </span>
                   </li>
                 );
               })}
             </ul>
             <div className="commerce-totals flex justify-between gap-4 font-semibold">
-              <span>{t(order.paymentStatus === "authorized" ? "estimatedOrderTotal" : "total")}</span>
-              <span>{formatMoney(order.total, order.currency)}</span>
+              <span>{t(paymentState === "authorized" ? "estimatedOrderTotal" : "total")}</span>
+              <span>{lifecycleV2 ? formatLifecycleV2Money(lifecycleV2.payment.amounts, "total_minor", locale) ?? t("lifecycleV2AmountUnknown") : liveOrder.lifecycleV2?.kind === "unavailable" ? t("lifecycleV2AmountUnknown") : formatMoney(order.total, order.currency)}</span>
             </div>
             {tableId && (
               <p className="commerce-muted mt-3 text-sm">
@@ -246,9 +342,13 @@ export function ConfirmationPageClient({
             )}
           </section>
 
+          {lifecycleV2 && <section className="confirmation-order"><LifecycleFacts value={lifecycleV2} /></section>}
+          {(liveOrder.lifecycleV2?.kind === "unavailable" || lifecycleV2 && lifecycleV2.payment.amounts.balance_due_minor === null) && <p role="status" className="text-sm mb-5">{t("orderRefreshFailed")} <button type="button" className="underline" onClick={() => window.location.reload()}>{t("orderRefreshRetry")}</button></p>}
+
           {/* What the customer typed at checkout, read back so a mistyped
           address or building code can be caught while it still matters. */}
           <CustomerInfoCard
+            contact={token && liveOrder.receiptToken === token ? { name: liveOrder.customerName, phone: liveOrder.customerPhone, email: liveOrder.customerEmail } : undefined}
             address={
               liveOrder.orderType === "delivery"
                 ? {
@@ -271,42 +371,15 @@ export function ConfirmationPageClient({
                 restaurantId={restaurantId}
                 token={token}
                 checkoutConfig={checkoutConfig}
-                onSaved={setLiveOrder}
+                onSaved={next => setLiveOrder(previous => mergeOrderRead(previous, next))}
               />
             </div>
           )}
 
-          {/* "Add to home screen" nudge — shown at peak intent, right after the
-          order is confirmed. The component itself decides visibility (renders
-          nothing when already installed, when the platform can't install, or
-          once dismissed). Do NOT gate on restaurantName — some restaurants have
-          no name and the prompt must still show. */}
-          {!preview && (
-            <InstallPrompt
-              restaurantId={restaurantId}
-              restaurantName={restaurantName}
-              logoUrl={logoUrl}
-            />
-          )}
-
           {/* Courier / ETA info for delivery orders. Renders nothing until the
           backend populates external_metadata.delivery. */}
-          {paymentNeeded && (
-            <div className="space-y-2">
-              <button
-                onClick={handlePayNow}
-                disabled={paymentLoading}
-                className="commerce-primary"
-              >
-                {paymentLoading ? t("processing") : t("payNow")}
-              </button>
-              {paymentError && (
-                <p className="text-sm text-red-500 text-center">
-                  {paymentError}
-                </p>
-              )}
-            </div>
-          )}
+          {loyaltyRequest&&<LoyaltyPaymentResume key={`${restaurantId}:${loyaltyRequest}:${account?.id}`} restaurant={Number(restaurantId)} request={loyaltyRequest} order={orderId} />}
+
 
           <ConfirmationActions
             config={config}

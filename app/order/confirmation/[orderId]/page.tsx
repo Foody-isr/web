@@ -1,12 +1,19 @@
-import { fetchOrder, fetchRestaurant } from "@/services/api";
+import type { Metadata } from "next";
+import { fetchRestaurant } from "@/services/api";
+import {
+  getSharedOrder,
+  resolveGuestOrderPageMetadata,
+  type GuestOrderPageProps,
+} from "@/lib/orderLinkMetadata";
 import { ConfirmationPageClient } from "@/components/ConfirmationPageClient";
 import { PwaHead } from "@/components/PwaHead";
 import { OrderThemeBoundary } from "@/components/OrderThemeBoundary";
+import { readMobileExperience, type MobileExperience } from "@/lib/mobileExperience";
 
-type PageProps = {
-  params: Promise<{ orderId: string }>;
-  searchParams?: Promise<Record<string, string | string[] | undefined>>;
-};
+/** Brands confirmation previews without including any order or customer details. */
+export function generateMetadata(props: GuestOrderPageProps): Promise<Metadata> {
+  return resolveGuestOrderPageMetadata("confirmation", props);
+}
 
 /**
  * Post-order confirmation page. This is where the checkout flow lands users
@@ -15,7 +22,7 @@ type PageProps = {
  * lives at /order/tracking/[orderId] and is reachable via the "track_order"
  * action button rendered here).
  */
-export default async function Page(props: PageProps) {
+export default async function Page(props: GuestOrderPageProps) {
   const searchParams = await props.searchParams;
   const params = await props.params;
   const restaurantId =
@@ -48,7 +55,7 @@ export default async function Page(props: PageProps) {
     );
   }
 
-  const order = await fetchOrder(params.orderId, restaurantId, token);
+  const order = await getSharedOrder(params.orderId, restaurantId, token);
 
   let menuHref: string | undefined;
   let confirmationConfig: import("@/lib/types").ConfirmationConfig | null =
@@ -57,6 +64,7 @@ export default async function Page(props: PageProps) {
   let restaurantName = "";
   let restaurantPhone: string | undefined;
   let logoUrl: string | undefined;
+  let mobileInstallation: MobileExperience["installation"] | undefined;
   let slug = restaurantId;
   let brandColor = "#EB5204";
   try {
@@ -71,6 +79,7 @@ export default async function Page(props: PageProps) {
     restaurantName = restaurant.name;
     restaurantPhone = restaurant.phone;
     logoUrl = restaurant.logoUrl;
+    mobileInstallation = readMobileExperience(restaurant.websiteConfig?.navLayout?.mobile_experience)?.installation;
     brandColor = restaurant.websiteConfig?.brandColor || brandColor;
   } catch {
     // Non-critical — confirmation page still works with defaults
@@ -87,6 +96,9 @@ export default async function Page(props: PageProps) {
         logoUrl={logoUrl}
       />
       <ConfirmationPageClient
+        key={`${restaurantId}/${params.orderId}/${token ?? ""}`}
+        mobileInstallation={mobileInstallation}
+        restaurantSlug={slug}
         order={order}
         orderId={params.orderId}
         restaurantId={restaurantId}

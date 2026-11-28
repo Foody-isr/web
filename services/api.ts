@@ -1,5 +1,17 @@
+import { IMMEDIATE_GROUP_ID } from "@/lib/immediate-menu";
+import { readOrderLifecycleV2, type OrderLifecycleV2Read } from '@/lib/order-lifecycle-v2';
+import { checkedWalletCapabilities, checkedWalletAssertion, checkedGoogleWalletURL } from "@/lib/loyalty-wallet";
+import { loyaltyCheckoutEnabled } from "@/lib/loyalty-checkout";
+import { checkedLoyaltyRewards, checkedLoyaltyProgram, checkedLoyaltyMembership, checkedLoyaltyEnrollment } from "@/lib/loyalty";
+import type { LoyaltyProgram, LoyaltyMembershipSnapshot, LoyaltyEnrollmentInput } from "@/lib/types";
+import { normalizeCustomerPhone } from "@/lib/customer-phone";
+import { readOrderLifecycle } from "@/lib/order-lifecycle";
 import { mapCourierTracking } from "@/lib/courier-tracking";
 import { runtimeFetch as fetch, runtimeApiOrigin } from '#foody-runtime-fetch';
+import {
+  commerceProvider, reportCommerceEvent, reportCommercePaymentLink,
+  reportRequestFailure, telemetryRequestId, type CommerceFailure, type CommerceProvider,
+} from '@/lib/sentry';
 import { browserApiOrigin } from '@/lib/api-origin';
 import { confirmationItems } from "@/lib/order-summary";
 import {
@@ -19,13 +31,14 @@ import {
   PaymentStatus,
   Restaurant,
   SchedulingConfigResponse,
+  DeliveryCalendar,
   SchedulingTimeSlot,
   SessionGuest,
   TableOrder,
   TableAssistanceRequest,
   TableAssistanceType,
   TableSession,
-  TourInfo,
+  VerifoneWallet,
   WebsiteSection,
 } from "@/lib/types";
 import { CURRENCY_CODE } from "@/lib/constants";
@@ -223,7 +236,7 @@ export async function trackChainOrderEntryEvent(
 /** Synthetic group id for the "Disponible maintenant" (immediate-sale) section.
  *  Its items carry this as `groupId`; the checkout classifies a cart as immediate
  *  when every line is an immediate-sale item (see `isImmediateItem`). */
-export const IMMEDIATE_GROUP_ID = "immediate-now";
+export { IMMEDIATE_GROUP_ID } from "@/lib/immediate-menu";
 
 /** True when an item is sold through the immediate ("Disponible maintenant")
  *  channel right now. Standalone items always are; surplus items only once the
@@ -249,7 +262,7 @@ export class ApiError extends Error {
   }
 }
 
-async function handleResponse<T>(res: Response): Promise<T> {
+async function handleResponse<T>(res: Response, commerce?: CommerceFailure): Promise<T> {
   if (!res.ok) {
     const raw = await res.text();
     let message = raw || "API error";
@@ -262,7 +275,31 @@ async function handleResponse<T>(res: Response): Promise<T> {
     }
     throw new ApiError(message, res.status);
   }
-  return res.json() as Promise<T>;
+  try {
+    return await res.json() as T;
+  } catch (error) {
+    if ((error as Error | null)?.name !== 'AbortError') {
+      reportRequestFailure(commerce ? 'checkout' : 'api', 'invalid_response', {
+        requestId: telemetryRequestId(res.headers.get('X-Request-ID')),
+        commerce,
+      });
+    }
+    throw error;
+  }
+}
+
+async function commerceRequest<T>(url: string, options: RequestInit, failure: CommerceFailure) {
+  const response = await fetch(url, options, failure);
+  const data = await handleResponse<T>(response, failure);
+  return { data, requestId: telemetryRequestId(response.headers.get('X-Request-ID')) };
+}
+
+function recordChargeResult(
+  data: { completed?: boolean; declined?: boolean },
+  details: { requestId?: string; provider?: CommerceProvider },
+) {
+  if (data?.declined === true) reportCommerceEvent('payment.declined', details);
+  else if (data?.completed === true) reportCommerceEvent('payment.completed', details);
 }
 
 function authHeaders(): HeadersInit | undefined {
@@ -310,14 +347,60 @@ export async function googleLogin(
   return handleResponse<{ account: GuestAuthAccount }>(res);
 }
 
+/** Redeems a code from the Google popup for a guest session through the Web gateway. */
+export async function googleCodeLogin(code: string): Promise<{ account: GuestAuthAccount }> {
+  const res = await fetch(`${CUSTOMER_AUTH_PREFIX}/google/code`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
+    credentials: "same-origin",
+    body: JSON.stringify({ code }),
+  });
+  return handleResponse<{ account: GuestAuthAccount }>(res);
+}
+
+/** Public SDK settings for the optional customer identity providers. */
+export type CustomerSocialProviders = {
+  google_oauth_popup?: boolean;
+  facebook?: { app_id: string; api_version: string };
+  apple?: { client_id: string; redirect_uri: string };
+};
+
+/** Loads public settings for configured social sign-in methods, never secrets. */
+export async function fetchCustomerSocialProviders(): Promise<CustomerSocialProviders> {
+  const response = await fetch(`${CUSTOMER_AUTH_PREFIX}/providers`, { cache: "no-store", credentials: "same-origin" });
+  return handleResponse<CustomerSocialProviders>(response);
+}
+
+/** Starts a short-lived browser-bound SDK flow in the same-origin gateway. */
+export async function startCustomerSocialSignIn(provider: "facebook" | "apple"): Promise<{ state: string; nonce: string; createdAt: number }> {
+  const response = await fetch(`${CUSTOMER_AUTH_PREFIX}/social/${provider}/start`, { method: "POST", credentials: "same-origin" });
+  return handleResponse(response);
+}
+
+/** Exchanges SDK credentials for an HttpOnly session through the same-origin gateway. */
+export async function loginCustomerSocial(provider: "facebook" | "apple", input: { state: string; access_token?: string; code?: string; name?: string }): Promise<{ account: GuestAuthAccount }> {
+  const response = await fetch(`${CUSTOMER_AUTH_PREFIX}/${provider}`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
+  return handleResponse(response);
+}
+
 /** Creates or password-authenticates an isolated checkout account without an OTP. */
 export async function enrollCheckoutAccount(input: { email: string; name: string; password: string }): Promise<{ account: GuestAuthAccount }> {
   const response = await fetch(`${CUSTOMER_AUTH_PREFIX}/checkout`, { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify(input) });
   return handleResponse<{ account: GuestAuthAccount }>(response);
 }
 
-/** Loads only public card-saving capabilities, never saved methods or credentials. */
-export async function fetchPaymentCapabilities(restaurantId: string): Promise<{ enabled: boolean; hosted_signup_enabled: boolean; direct_card_enabled: boolean }> {
+export type VerifoneWalletCapabilities = {
+  apple_pay?: boolean;
+  google_pay?: {
+    environment: "sandbox" | "production";
+    merchant_name: string;
+    gateway_merchant_id: string;
+    merchant_id?: string;
+  };
+};
+
+/** Loads public restaurant payment capabilities. */
+export async function fetchPaymentCapabilities(restaurantId: string): Promise<{ enabled: boolean; hosted_signup_enabled: boolean; direct_card_enabled: boolean; direct_card_save_enabled?: boolean; verifone_card_flow?: "hosted" | "iframe" | "integrated"; wallets?: VerifoneWalletCapabilities }> {
   const response = await fetch(`${CUSTOMER_API_PREFIX}/payment-capabilities?restaurant_id=${encodeURIComponent(restaurantId)}`, { cache: "no-store" });
   return handleResponse(response);
 }
@@ -419,6 +502,8 @@ export async function resetCustomerPassword(input: {
 }
 
 export type GuestOrderItem = {
+  /** Read-only staff exception; guest selection rules are unchanged. */
+  combo_substitution?: boolean;
   menu_item_id: number;
   name: string;
   quantity: number;
@@ -438,13 +523,7 @@ export type GuestOrder = {
   order_status?: OrderStatus;
   payment_status?: PaymentStatus;
   item_count?: number;
-  /**
-   * Set when the order was placed on a delivery tour. Its items are the tour's
-   * carte and the server checks every line of a reorder against it
-   * (`tour_item_mismatch`), so a tour order can only be replayed onto that same
-   * tour — and only while the tour is still open.
-   */
-  tour_id?: number;
+
 };
 
 /**
@@ -502,6 +581,10 @@ export async function fetchRestaurant(idOrSlug: string, signal?: AbortSignal): P
     currency: data.restaurant.currency || undefined,
     vatRate: typeof data.restaurant.vat_rate === "number" ? data.restaurant.vat_rate : undefined,
     onlinePaymentOnly: data.restaurant.online_payment_only ?? false,
+    cashPaymentPolicy: data.restaurant.cash_payment_policy ?? 'trusted_only',
+    cashCardGuaranteeRequired: data.restaurant.cash_card_guarantee_required === true,
+    cashCardGuaranteeSupported: data.restaurant.cash_card_guarantee_supported === true,
+    weightHoldBufferPercent: typeof data.restaurant.weight_hold_buffer_percent === "number" ? data.restaurant.weight_hold_buffer_percent : undefined,
     phone: data.restaurant.phone,
     openingHours: data.restaurant.opening_hours,
     openingHoursConfig: data.restaurant.opening_hours_config || undefined,
@@ -591,6 +674,7 @@ function _mapModifierSets(rawSets: any[]): ModifierSet[] {
       isRequired: !!(s.is_required ?? false),
       allowMultiple: s.allow_multiple ?? true,
       minSelections: Number(s.min_selections ?? 0),
+      selectionConfig: s.selection_config ?? null,
       maxSelections: Number(s.max_selections ?? 0),
       hideOnReceipt: !!(s.hide_on_receipt ?? false),
       useConversational: !!(s.use_conversational ?? false),
@@ -608,6 +692,7 @@ function _mapModifierSets(rawSets: any[]): ModifierSet[] {
 function _mapCategories(rawCats: Array<{ id: number | string; name?: string; Name?: string; items?: any[]; Items?: any[]; translations?: any; Translations?: any }>) {
   const categories = rawCats.map((c: any) => ({
     id: String(c.id),
+    parentId: c.parent_id ? String(c.parent_id) : undefined,
     name: c.name || c.Name || "Category",
     imageUrl: c.image_url || c.imageUrl || "",
     focalX: typeof c.banner_focal_x === "number" ? c.banner_focal_x : 50,
@@ -626,6 +711,7 @@ function _mapCategories(rawCats: Array<{ id: number | string; name?: string; Nam
       pricePerKg: Number(item.price_per_kg ?? 0),
       estimatedWeightGrams: Number(item.estimated_weight_grams ?? 0),
       imageUrl: item.image_url || item.imageUrl,
+      imageUrls: Array.isArray(item.image_urls) ? item.image_urls : [],
       groupId: String(c.id),
       available: item.is_active ?? item.IsActive ?? true,
       availabilityState: item.availability_state || undefined,
@@ -647,6 +733,7 @@ function _mapCategories(rawCats: Array<{ id: number | string; name?: string; Nam
         sortOrder: Number(step.sort_order ?? 0),
         variantRules: (step.variant_rules || []).map((r: any) => ({
           variantLabel: r.variant_label || '',
+          sizeId: r.size_id == null ? undefined : Number(r.size_id),
           minPicks: Number(r.min_picks ?? 0),
           maxPicks: Number(r.max_picks ?? 0),
         })),
@@ -694,6 +781,8 @@ function _mapCategories(rawCats: Array<{ id: number | string; name?: string; Nam
         .filter((modifier: any) => modifier.isActive !== false && !modifier.hideOnline),
       modifierSets: _mapModifierSets(item.modifier_sets || item.ModifierSets || []),
       optionSets: (item.option_sets || item.OptionSets || []).map((os: any) => ({
+        selectionRole: os.selection_role,
+        selectionConfig: os.selection_config,
         id: Number(os.id),
         name: os.name || '',
         sortOrder: Number(os.sort_order ?? 0),
@@ -702,6 +791,7 @@ function _mapCategories(rawCats: Array<{ id: number | string; name?: string; Nam
           .filter((o: any) => o.is_active !== false)
           .map((o: any) => ({
             id: Number(o.id),
+            sizeId: o.size_id == null ? undefined : Number(o.size_id),
             name: o.name || '',
             price: Number(o.price ?? 0),
             onlinePrice: o.online_price != null ? Number(o.online_price) : null,
@@ -776,7 +866,7 @@ export async function fetchMenu(
   });
   const data = await handleResponse<{
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    menus: Array<{ id: number; name: string; groups?: any[]; categories?: any[] }>;
+    menus: Array<{ id: number; name: string; groups?: any[]; categories?: any[]; tour?: MenuData['tour'] }>;
     /** ISO 4217 code the menu is priced in. Absent on older API builds. */
     currency?: string;
     restaurant?: { currency?: string };
@@ -788,15 +878,12 @@ export async function fetchMenu(
     immediate_items?: any[];
   }>(res);
 
-  const menus = (data.menus ?? []).map((m) => {
+  const menus = (data.menus ?? []).filter(menu => !menu.tour).map((m) => {
     // Groups are the primary display structure. Fall back to categories (legacy) if no groups.
     const groupSource = m.groups ?? [];
     const catSource = m.categories ?? [];
     const source = groupSource.length > 0 ? groupSource : catSource;
     const { categories: groups, items } = _mapCategories(source);
-    // Delivery tours no longer appear on the normal site: they are reachable only
-    // through their dedicated link (see fetchTour). So `/public/menu` carries no
-    // tour, and every entry here is a plain carte keyed on its menu id.
     const entryKey = `menu-${m.id}`;
     return { entryKey, id: m.id, name: m.name, groups, categories: groups, items };
   });
@@ -854,101 +941,15 @@ export async function fetchMenu(
   };
 }
 
-/**
- * A resolved delivery tour and its dedicated carte, or the reason it cannot be
- * shown. A tour is reachable ONLY through its dedicated link — it never appears
- * on the normal site — so this is the single entry point for one.
- *
- *  - `{ tour, menu }`  the tour is open: `menu` is a one-carte MenuResponse whose
- *                      single entry carries the `tour`, ready for <OrderExperience>.
- *  - `{ reason }`      the server answered 404: `tour_not_found` (unknown / wrong
- *                      restaurant / unpublished) or `tour_closed` (published but
- *                      outside its ordering window).
- *
- * Only a genuine transport/5xx failure throws; the two 404 reasons are returned
- * so the page can render a clear state instead of a crash.
- */
-export type TourResult = { tour: TourInfo; menu: MenuResponse } | { reason: string };
-
-export async function fetchTour(
-  restaurantId: string,
-  tourSlug: string
-): Promise<TourResult> {
-  const res = await fetch(
-    `${PUBLIC_PREFIX}/tours/${encodeURIComponent(restaurantId)}/${encodeURIComponent(tourSlug)}`,
-    { cache: "no-store", next: { revalidate: 0 } }
-  );
-  // 404 is an expected answer here, not an error: the tour is unknown or closed.
-  if (res.status === 404) {
-    let reason = "tour_not_found";
-    try {
-      const body = await res.json();
-      if (body?.reason) reason = String(body.reason);
-    } catch {
-      // Non-JSON body — keep the default reason.
-    }
-    return { reason };
-  }
-  const data = await handleResponse<{
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    tour: any;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    menu: { id: number; name: string; groups?: any[]; categories?: any[] };
-    /** ISO 4217 code the menu is priced in. Absent on older API builds. */
-    currency?: string;
-    restaurant?: { currency?: string };
-  }>(res);
-
-  const rawTour = data.tour ?? {};
-  const tour: TourInfo = {
-    id: rawTour.id,
-    name: rawTour.name,
-    slug: rawTour.slug ?? tourSlug,
-    deliveryDate: rawTour.delivery_date,
-    cutoffAt: rawTour.cutoff_at,
-    cities: rawTour.cities ?? [],
-    deliveryFee: rawTour.delivery_fee ?? 0,
-    minOrder: rawTour.min_order ?? null,
-    deliveryStart: rawTour.delivery_start ?? undefined,
-    deliveryEnd: rawTour.delivery_end ?? undefined,
-    requirePrepayment: !!rawTour.require_prepayment,
-  };
-
-  // Reuse the shared menu parser so the tour carte maps groups/items/variants
-  // exactly like every other carte. Groups are primary; fall back to categories.
-  const rawMenu = data.menu ?? { id: 0, name: tour.name, groups: [] };
-  const source = (rawMenu.groups?.length ? rawMenu.groups : rawMenu.categories) ?? [];
-  const { categories: groups, items } = _mapCategories(source);
-
-  const entry: MenuData = {
-    entryKey: `tour-${tour.id}`,
-    id: rawMenu.id,
-    name: rawMenu.name,
-    groups,
-    categories: groups,
-    items,
-    tour,
-  };
-  const menu: MenuResponse = {
-    restaurantId,
-    restaurantName: undefined,
-    currency: data.currency ?? data.restaurant?.currency ?? CURRENCY_CODE,
-    menus: [entry],
-    categories: groups,
-    items,
-  };
-  return { tour, menu };
-}
-
-export async function createOrder(payload: OrderPayload): Promise<OrderResponse> {
+/** Serialize the public guest transport once for ordinary and scoped loyalty checkout. */
+export function serializeCustomerOrder(payload: OrderPayload): string {
+  const customerPhone = payload.customerPhone?.trim() ? normalizeCustomerPhone(payload.customerPhone) : '';
+  if (customerPhone === null || (!customerPhone && payload.orderType !== 'dine_in')) throw new Error('invalid_customer_phone');
   // Determine order source based on order type
   const orderSource = payload.orderType === "dine_in" ? "qr_dine_in" : "website_order";
   
-  const res = await fetch(`${CUSTOMER_API_PREFIX}/orders?restaurant_id=${payload.restaurantId}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    credentials: "same-origin",
-    body: JSON.stringify({
+  return JSON.stringify({
+      loyalty_reward: payload.loyaltyReward,
       order_source: orderSource,
       order_type: payload.orderType,
       session_id: payload.sessionId,
@@ -957,11 +958,12 @@ export async function createOrder(payload: OrderPayload): Promise<OrderResponse>
       table_code: payload.tableId,
       table_number: payload.tableId,
       customer_name: payload.customerName,
-      customer_phone: payload.customerPhone,
+      customer_phone: customerPhone,
       customer_email: payload.customerEmail || undefined,
       customer_locale: payload.customerLocale || undefined,
       delivery_address: payload.deliveryAddress,
       delivery_address_token: payload.deliveryAddressToken,
+      address_choice_observation: payload.addressChoiceObservation,
       delivery_city: payload.deliveryCity,
       delivery_floor: payload.deliveryFloor,
       delivery_apt: payload.deliveryApt,
@@ -974,29 +976,34 @@ export async function createOrder(payload: OrderPayload): Promise<OrderResponse>
         delivery_address: payload.deliveryAddress,
         delivery_notes: payload.deliveryNotes,
         customer_name: payload.customerName,
-        customer_phone: payload.customerPhone,
+        customer_phone: customerPhone,
       } : undefined,
       payment_method: payload.paymentMethod,
+      cash_guarantee_accepted: payload.cashGuaranteeAccepted === true,
+      expected_cash_guarantee_amount_minor: payload.expectedCashGuaranteeAmountMinor,
       payment_required: payload.paymentRequired,
+      expected_hold_amount_minor: payload.expectedHoldAmountMinor,
       save_card: payload.saveCard || undefined,
       direct_card: payload.directCard || undefined,
+      payment_wallet: payload.paymentWallet,
+      wallet_amount_minor: payload.walletAmountMinor,
       payment_method_token_id: payload.paymentMethodTokenId || undefined,
       otp_proof: payload.otpProof,
       is_scheduled: payload.isScheduled || undefined,
       scheduled_for: payload.scheduledFor || undefined,
       scheduled_pickup_window_start: payload.scheduledPickupWindowStart || undefined,
       scheduled_pickup_window_end: payload.scheduledPickupWindowEnd || undefined,
-      // On a tour order the server derives the delivery date, window, fee and
-      // minimum from the tour, and validates the address against its zone alone.
-      tour_id: payload.tourId || undefined,
       items: payload.items.map((i) => ({
         menu_item_id: Number(i.itemId),
+        source_menu_id:i.sourceMenuId,
         quantity: i.quantity,
         notes: i.note,
         selected_variant_id: i.selectedVariantId || undefined,
         selected_variant_note: i.selectedVariantNote || undefined,
+        option_selections: i.optionSelections?.map(s => ({ option_set_id: s.optionSetId, option_id: s.optionId, selection_index: s.selectionIndex, note: s.note || undefined })),
         modifiers: i.modifiers?.map((modifier) => ({
           modifier_id: Number(modifier.modifierId),
+          selection_index: modifier.selectionIndex || undefined,
           note: modifier.note || undefined,
           applied: modifier.applied
         }))
@@ -1004,6 +1011,7 @@ export async function createOrder(payload: OrderPayload): Promise<OrderResponse>
       // Combo / set-menu items
       combos: payload.combos?.map((c) => ({
         combo_item_id: c.comboItemId || undefined,
+        source_menu_id:c.sourceMenuId,
         notes: c.notes || undefined,
         selections: c.selections.map((sel) => ({
           step_id: sel.stepId,
@@ -1013,9 +1021,40 @@ export async function createOrder(payload: OrderPayload): Promise<OrderResponse>
           notes: sel.notes || undefined,
         })),
       })) || undefined,
-    })
-  });
-  const data = await handleResponse<{ order: any; payment_url?: string; service_mode?: string }>(res);
+    });
+}
+
+/** Create one order, persisting a loyalty intent before sending when selected. */
+export async function createOrder(payload: OrderPayload, loyaltyOptions?: {account:number;beforeSend:(wire:string)=>Promise<void>}): Promise<OrderResponse> {
+  const failure = { event: 'order.create_failed' } as const;
+  let wire: string;
+  try {
+    wire = serializeCustomerOrder(payload);
+    if (payload.loyaltyReward && (!loyaltyCheckoutEnabled || !loyaltyOptions)) throw new ApiError("loyalty_checkout_not_available",404);
+    if (payload.loyaltyReward) await loyaltyOptions!.beforeSend(wire);
+  } catch (error) {
+    reportRequestFailure('checkout', 'client_error', { commerce: failure });
+    throw error;
+  }
+  const path=payload.loyaltyReward?"loyalty/checkouts":"orders";
+  const { data, requestId } = await commerceRequest<{
+    order: any; payment_url?: string; payment_page_unavailable?: boolean;
+    service_mode?: string; direct_card?: boolean; payment_wallet?: VerifoneWallet;
+  }>(`${CUSTOMER_API_PREFIX}/${path}?restaurant_id=${payload.restaurantId}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(payload.loyaltyReward ? { "X-Foody-Loyalty-Account": String(loyaltyOptions!.account) } : {}),
+    },
+    credentials: "same-origin", body: wire, redirect: "error",
+  }, failure);
+  if (data?.order?.id != null) {
+    reportCommerceEvent('order.created', { requestId });
+    const provider = commerceProvider(data.order.payment_method);
+    reportCommercePaymentLink(data.payment_url, { requestId, provider }, data.payment_page_unavailable === true);
+  } else {
+    reportCommerceEvent('order.create_failed', { requestId });
+  }
   const orderStatus =
     (data.order.order_status as OrderStatus) ??
     (data.order.status as OrderStatus) ??
@@ -1024,7 +1063,11 @@ export async function createOrder(payload: OrderPayload): Promise<OrderResponse>
     (data.order.payment_status as PaymentStatus) ?? "unpaid";
   return {
     orderId: String(data.order.id),
+    updatedAt: data.order.updated_at,
+    directCard: data.direct_card === true,
+    paymentWallet: data.payment_wallet,
     deliverySlotPending: data.order.delivery_slot_pending ?? false,
+    deliveryEstimate: data.order.delivery_estimate ?? undefined,
     deliveryScheduleMode: data.order.delivery_schedule?.mode,
     scheduledFor: data.order.scheduled_for?.slice(0, 10),
     scheduledWindowStart: data.order.scheduled_pickup_window_start,
@@ -1038,6 +1081,7 @@ export async function createOrder(payload: OrderPayload): Promise<OrderResponse>
     paymentStatus,
     receiptToken: data.order.receipt_token,
     paymentUrl: data.payment_url,
+    paymentPageUnavailable: data.payment_page_unavailable === true,
     serviceMode: data.service_mode,
   };
 }
@@ -1164,6 +1208,7 @@ export async function sendAIOrderChat(params: {
  *  GuestDetailsInput: never the phone (the platform's customer identity key),
  *  never the items, the totals, the type or the slot. */
 export type GuestDetailsInput = {
+  expected_updated_at?: string;
   delivery_address_token?: string;
   delivery_address?: string;
   delivery_city?: string;
@@ -1173,6 +1218,11 @@ export type GuestDetailsInput = {
   delivery_notes?: string;
   custom_fields?: Record<string, string | number | boolean>;
 };
+
+function receiptContact(order: { receipt_token?: string; customer_name?: string; customer_phone?: string; customer_email?: string }, token?: string) {
+  if (!token || order.receipt_token !== token) return {};
+  return { customerName: order.customer_name, customerPhone: order.customer_phone, customerEmail: order.customer_email };
+}
 
 /**
  * Correct the delivery details on one's own order.
@@ -1191,23 +1241,20 @@ export async function updateGuestOrderDetails(
   input: GuestDetailsInput
 ): Promise<OrderResponse> {
   const query = new URLSearchParams({ restaurant_id: restaurantId });
-  const res = await fetch(`${PUBLIC_PREFIX}/orders/${orderId}/customer-details?${query}`, {
+  const { data, requestId } = await commerceRequest<{ order: any }>(
+    `${PUBLIC_PREFIX}/orders/${orderId}/customer-details?${query}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json", "X-Receipt-Token": token },
     body: JSON.stringify(input),
     cache: "no-store",
-  });
-  if (!res.ok) {
-    const err: Error & { status?: number } = new Error(
-      res.status === 409 ? "order already in production" : "could not update details"
-    );
-    err.status = res.status;
-    throw err;
-  }
-  const data = await handleResponse<{ order: any }>(res);
+  }, { event: 'order.update_failed' });
+  reportCommerceEvent(data?.order?.id != null ? 'order.updated' : 'order.update_failed', { requestId });
   return {
+    ...receiptContact(data.order, token),
     orderId: String(data.order.id),
+    updatedAt: data.order.updated_at,
     deliverySlotPending: data.order.delivery_slot_pending ?? false,
+    deliveryEstimate: data.order.delivery_estimate ?? undefined,
     deliveryScheduleMode: data.order.delivery_schedule?.mode,
     scheduledFor: data.order.scheduled_for?.slice(0, 10),
     scheduledWindowStart: data.order.scheduled_pickup_window_start,
@@ -1224,6 +1271,7 @@ export async function updateGuestOrderDetails(
     deliveryApt: data.order.delivery_apt || undefined,
     deliveryEntryCode: data.order.delivery_entry_code || undefined,
     deliveryNotes: data.order.delivery_notes || undefined,
+    eventConfig: data.order.event_config ?? undefined,
     customFields: data.order.custom_fields ?? null,
   };
 }
@@ -1233,6 +1281,7 @@ export async function fetchOrder(
   restaurantId: string,
   token?: string,
   signal?: AbortSignal,
+  options?: { observePaymentFailureReturn: true },
 ): Promise<OrderResponse> {
   const query = new URLSearchParams({ restaurant_id: restaurantId });
   const res = await fetch(`${PUBLIC_PREFIX}/orders/${orderId}?${query}`, {
@@ -1241,20 +1290,37 @@ export async function fetchOrder(
     headers: token ? { "X-Receipt-Token": token } : undefined,
   });
   const data = await handleResponse<{ order: any }>(res);
+  if (String(data.order?.id) !== orderId ||
+      (data.order.restaurant_id != null && String(data.order.restaurant_id) !== restaurantId)) {
+    throw new Error("Order context mismatch");
+  }
   const orderStatus =
     (data.order.order_status as OrderStatus) ??
     (data.order.status as OrderStatus) ??
     "pending_review";
   const paymentStatus =
     (data.order.payment_status as PaymentStatus) ?? "unpaid";
+  if (options?.observePaymentFailureReturn && !signal?.aborted &&
+      (paymentStatus === "pending" || paymentStatus === "unpaid") &&
+      data.order.external_metadata?.cash_guarantee?.status !== "authorized") {
+    reportCommerceEvent('payment.return_unconfirmed', {
+      provider: commerceProvider(data.order.payment_method),
+      requestId: telemetryRequestId(res.headers.get('X-Request-ID')),
+    });
+  }
   return {
+    ...receiptContact(data.order, token),
     orderId: String(data.order.id),
+    updatedAt: data.order.updated_at,
     deliverySlotPending: data.order.delivery_slot_pending ?? false,
+    deliveryEstimate: data.order.delivery_estimate ?? undefined,
     deliveryScheduleMode: data.order.delivery_schedule?.mode,
     scheduledFor: data.order.scheduled_for?.slice(0, 10),
     scheduledWindowStart: data.order.scheduled_pickup_window_start,
     scheduledWindowEnd: data.order.scheduled_pickup_window_end,
     items: token ? confirmationItems(data.order.items ?? []) : [],
+    directCard: data.order.external_metadata?.verifone_direct_card_v1 === true,
+    paymentWallet: data.order.external_metadata?.verifone_wallet_type,
     paymentMethod: data.order.payment_method,
     total: data.order.total_amount,
     currency: data.order.currency ?? CURRENCY_CODE,
@@ -1264,6 +1330,8 @@ export async function fetchOrder(
     delivery: parseDeliveryInfo(data.order),
     orderStatus,
     paymentStatus,
+    lifecycle: readOrderLifecycle(data.order.lifecycle, orderId, true),
+    lifecycleV2: readOrderLifecycleV2(data.order.lifecycle_v2, orderId, true),
     receiptToken: data.order.receipt_token,
     tableCode: data.order.table_code || undefined,
     sessionId: data.order.session_id || undefined,
@@ -1273,6 +1341,7 @@ export async function fetchOrder(
     deliveryApt: data.order.delivery_apt || undefined,
     deliveryEntryCode: data.order.delivery_entry_code || undefined,
     deliveryNotes: data.order.delivery_notes || undefined,
+    eventConfig: data.order.event_config ?? undefined,
     customFields: data.order.custom_fields ?? null,
   };
 }
@@ -1307,8 +1376,9 @@ export type InitPaymentResponse = {
   error?: string;
 };
 
-export async function initPayment(orderId: string, restaurantId: string, receiptToken?: string): Promise<InitPaymentResponse> {
-  const res = await fetch(`${CUSTOMER_API_PREFIX}/orders/${orderId}/payment/init?restaurant_id=${restaurantId}`, {
+export async function initPayment(orderId: string, restaurantId: string, receiptToken?: string, provider?: CommerceProvider): Promise<InitPaymentResponse> {
+  const { data, requestId } = await commerceRequest<{ payment_url?: string; error?: string }>(
+    `${CUSTOMER_API_PREFIX}/orders/${orderId}/payment/init?restaurant_id=${restaurantId}`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -1316,8 +1386,8 @@ export async function initPayment(orderId: string, restaurantId: string, receipt
     },
     credentials: "same-origin",
     body: JSON.stringify({}),
-  });
-  const data = await handleResponse<{ payment_url?: string; error?: string }>(res);
+  }, { event: 'payment_link.create_failed', provider });
+  reportCommercePaymentLink(data?.payment_url, { requestId, provider }, true);
   return {
     paymentUrl: data.payment_url,
     error: data.error,
@@ -1388,10 +1458,10 @@ export type CustomerCheckoutProfileInput = {
 };
 
 /** Remembers the reviewed details; saved coordinates are validated by the API. */
-export async function saveCustomerCheckoutProfile(restaurantId: string, input: CustomerCheckoutProfileInput): Promise<CustomerCheckoutProfileResponse> {
+export async function saveCustomerCheckoutProfile(restaurantId: string, input: CustomerCheckoutProfileInput, expectedAccount?:number): Promise<CustomerCheckoutProfileResponse> {
   const query = new URLSearchParams({ restaurant_id: restaurantId });
   const response = await fetch(`${CUSTOMER_API_PREFIX}/me/checkout-profile?${query}`, {
-    method: "PUT", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify(input), cache: "no-store",
+    method: "PUT", headers: { "Content-Type": "application/json", ...(expectedAccount?{"X-Foody-Loyalty-Account":String(expectedAccount)}:{}) }, credentials: "same-origin", body: JSON.stringify(input), cache: "no-store",
   });
   return handleResponse<CustomerCheckoutProfileResponse>(response);
 }
@@ -1432,6 +1502,23 @@ export async function confirmHostedSignup(orderId: string, restaurantId: string,
 
 export type CardCaptureKey = { public_key: string; public_key_alias: string; environment: "sandbox" };
 export type EncryptedCardPayment = { encrypted_card: string; public_key_alias: string; encrypted_identity_card_number: string };
+export type EncryptedCardPaymentStatus = { state: "ready" | "pending" | "paid" | "closed" | "unavailable"; declined?: boolean; wallet_type?: VerifoneWallet };
+export type VerifoneIframeStatus =
+  | { state: "ready"; url: string; amount_minor: number; expires_at: string }
+  | { state: "pending" | "paid" | "authorized" | "closed" | "unavailable" };
+
+/** Reads the private embedded Checkout and its authoritative order status. */
+export async function fetchVerifoneIframe(orderId: string, restaurantId: string, token: string, signal?: AbortSignal): Promise<VerifoneIframeStatus> {
+  const query = new URLSearchParams({ restaurant_id: restaurantId });
+  const response = await fetch(`${CUSTOMER_API_PREFIX}/orders/${encodeURIComponent(orderId)}/payment/verifone-iframe?${query}`, {
+    cache: "no-store",
+    credentials: "same-origin",
+    headers: { "X-Receipt-Token": token },
+    redirect: "error",
+    signal,
+  });
+  return handleResponse<VerifoneIframeStatus>(response);
+}
 
 /** Fetches the tenant's public key; API credentials never leave the backend. */
 export async function fetchCardCaptureKey(restaurantId: string): Promise<CardCaptureKey> {
@@ -1440,14 +1527,50 @@ export async function fetchCardCaptureKey(restaurantId: string): Promise<CardCap
 }
 
 /** Submits ephemeral ciphertext once. Never automatically retry a payment POST. */
-export async function chargeEncryptedCard(orderId: string, restaurantId: string, encrypted: EncryptedCardPayment): Promise<SavedPaymentChargeResponse> {
-  const res = await fetch(`${CUSTOMER_API_PREFIX}/orders/${orderId}/payment/encrypted-card?restaurant_id=${encodeURIComponent(restaurantId)}`, {
-    method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(encrypted), cache: "no-store",
-  });
-  return handleResponse<SavedPaymentChargeResponse>(res);
+export async function chargeEncryptedCard(orderId: string, restaurantId: string, encrypted: EncryptedCardPayment, receiptToken: string): Promise<{ completed: boolean; declined?: boolean; retryable?: boolean; card_save_unavailable?: boolean }> {
+  const { data, requestId } = await commerceRequest<{
+    completed: boolean; declined?: boolean; retryable?: boolean; card_save_unavailable?: boolean;
+  }>(`${CUSTOMER_API_PREFIX}/orders/${orderId}/payment/encrypted-card?restaurant_id=${encodeURIComponent(restaurantId)}`, {
+    method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-Receipt-Token": receiptToken },
+    body: JSON.stringify(encrypted), cache: "no-store", redirect: "error",
+  }, { event: 'payment.failed', provider: 'verifone' });
+  recordChargeResult(data, { requestId, provider: 'verifone' });
+  return data;
 }
 
-/** Charges a customer-owned Verifone token server-side. A returned paymentUrl
+/** Reads the order's payment state without replaying a charge. */
+export async function fetchEncryptedCardPaymentStatus(orderId: string, restaurantId: string, receiptToken: string): Promise<EncryptedCardPaymentStatus> {
+  const res = await fetch(`${CUSTOMER_API_PREFIX}/orders/${orderId}/payment/encrypted-card?restaurant_id=${encodeURIComponent(restaurantId)}`, {
+    credentials: "same-origin", headers: { "X-Receipt-Token": receiptToken }, cache: "no-store", redirect: "error",
+  });
+  return handleResponse(res);
+}
+
+/** Requests an opaque Apple session for the current checkout host. */
+export async function createApplePayMerchantSession(restaurantId: string): Promise<object> {
+  const result = await fetch(`${CUSTOMER_API_PREFIX}/payment-methods/apple-pay/session?restaurant_id=${encodeURIComponent(restaurantId)}`, {
+    method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
+    signal: AbortSignal.timeout(12_000),
+  });
+  return handleResponse(result);
+}
+
+/** Submits a wallet token once with the amount the customer approved. */
+export async function chargeVerifoneWallet(
+  orderId: string, restaurantId: string, receiptToken: string, wallet: VerifoneWallet, payload: object, amountMinor: number,
+): Promise<{ completed: boolean; declined?: boolean }> {
+  const { data, requestId } = await commerceRequest<{ completed: boolean; declined?: boolean }>(
+    `${CUSTOMER_API_PREFIX}/orders/${orderId}/payment/wallet?restaurant_id=${encodeURIComponent(restaurantId)}`, {
+    method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
+    headers: { "Content-Type": "application/json", "X-Receipt-Token": receiptToken },
+    body: JSON.stringify({ wallet_type: wallet, wallet_payload: payload, confirmed_amount_minor: amountMinor }),
+    signal: AbortSignal.timeout(24_000),
+  }, { event: 'payment.failed', provider: 'verifone' });
+  recordChargeResult(data, { requestId, provider: 'verifone' });
+  return data;
+}
+
+/** Charges a customer-owned saved card server-side. A returned paymentUrl
  * is the safe hosted-checkout fallback when the issuer requires card re-entry
  * rather than authorizing a second debit after an ambiguous outcome. */
 export async function chargeSavedPaymentMethod(
@@ -1455,8 +1578,9 @@ export async function chargeSavedPaymentMethod(
   restaurantId: string,
   methodId: number,
   signal?: AbortSignal,
+  provider?: CommerceProvider,
 ): Promise<SavedPaymentChargeResponse> {
-  const res = await fetch(
+  const { data, requestId } = await commerceRequest<{ completed: boolean; declined?: boolean; payment_url?: string }>(
     `${CUSTOMER_API_PREFIX}/orders/${orderId}/payment/saved-method?restaurant_id=${encodeURIComponent(restaurantId)}`,
     {
       method: "POST",
@@ -1467,8 +1591,11 @@ export async function chargeSavedPaymentMethod(
         payment_method_token_id: methodId,
       }),
     },
+    { event: 'payment.failed', provider },
   );
-  const data = await handleResponse<{ completed: boolean; declined?: boolean; payment_url?: string }>(res);
+  const details = { requestId, provider };
+  recordChargeResult(data, details);
+  reportCommercePaymentLink(data?.payment_url, details);
   return { completed: data.completed, declined: data.declined, paymentUrl: data.payment_url };
 }
 
@@ -1497,7 +1624,14 @@ export async function initSessionPayment(
   restaurantId: string,
   req: InitSessionPaymentRequest
 ): Promise<InitSessionPaymentResponse> {
-  const res = await fetch(
+  const { data, requestId } = await commerceRequest<{
+    payment_url?: string;
+    order_ids?: number[];
+    total_amount?: number;
+    tip_amount?: number;
+    mode?: string;
+    error?: string;
+  }>(
     `${PUBLIC_PREFIX}/sessions/${sessionId}/pay?restaurant_id=${restaurantId}`,
     {
       method: "POST",
@@ -1508,16 +1642,10 @@ export async function initSessionPayment(
         split_count: req.splitCount,
         tip_amount: req.tipAmount || 0,
       }),
-    }
+    },
+    { event: 'payment_link.create_failed' },
   );
-  const data = await handleResponse<{
-    payment_url?: string;
-    order_ids?: number[];
-    total_amount?: number;
-    tip_amount?: number;
-    mode?: string;
-    error?: string;
-  }>(res);
+  reportCommercePaymentLink(data?.payment_url, { requestId }, true);
   return {
     paymentUrl: data.payment_url,
     orderIds: data.order_ids,
@@ -1576,6 +1704,7 @@ export async function verifyOTP(phone: string, code: string, restaurantId: numbe
 
 export type ReceiptData = {
   order: {
+    lifecycleV2?: OrderLifecycleV2Read;
     id: number;
     receipt_token: string;
     customer_name: string;
@@ -1623,7 +1752,9 @@ export async function fetchReceipt(token: string): Promise<ReceiptData> {
   const res = await fetch(`${PUBLIC_PREFIX}/receipts/${token}`, {
     cache: "no-store",
   });
-  return handleResponse<ReceiptData>(res);
+  const data = await handleResponse<ReceiptData & { order: { lifecycle_v2?: unknown } }>(res);
+  const { lifecycle_v2, ...order } = data.order;
+  return { ...data, order: { ...order, lifecycleV2: readOrderLifecycleV2(lifecycle_v2, order.id, true) } };
 }
 
 export type OrderHistoryItem = {
@@ -1768,6 +1899,7 @@ export async function fetchSchedulingConfig(
     slots_by_date: Record<string, Array<{ start: string; end: string }>>;
     lead_time_minutes?: number;
     earliest_fulfillment_at?: string;
+    prepared_stock_applied?: boolean;
     immediate_available?: boolean;
     constrained_by?: { menu_item_id: number; name: string; lead_time_minutes: number };
   }>(res);
@@ -1778,6 +1910,7 @@ export async function fetchSchedulingConfig(
     slotsByDate: data.slots_by_date,
     leadTimeMinutes: data.lead_time_minutes ?? 0,
     earliestFulfillmentAt: data.earliest_fulfillment_at,
+    preparedStockApplied: data.prepared_stock_applied === true,
     immediateAvailable: data.immediate_available ?? false,
     constrainedBy: data.constrained_by
       ? {
@@ -1813,6 +1946,7 @@ export async function fetchBatchFulfillmentConfig(
   const data = await handleResponse<{
     enabled: boolean;
     ordering_open: boolean;
+    ordering_mode?: "calendar" | "manual";
     current_batch_open_at?: string;
     current_batch_cutoff: string;
     cutoff_day_name: string;
@@ -1824,6 +1958,7 @@ export async function fetchBatchFulfillmentConfig(
     next_batch_cutoff?: string;
     next_fulfillment_days?: RawDay[];
     upcoming_cycles?: Array<{
+      series_key?: string;
       open_at: string;
       cutoff_at: string;
       fulfillment_days: RawDay[];
@@ -1842,6 +1977,7 @@ export async function fetchBatchFulfillmentConfig(
   return {
     enabled: data.enabled,
     orderingOpen: data.ordering_open,
+    orderingMode: data.ordering_mode ?? "calendar",
     currentBatchOpenAt: data.current_batch_open_at ?? "",
     currentBatchCutoff: data.current_batch_cutoff,
     cutoffDayName: data.cutoff_day_name,
@@ -1853,6 +1989,7 @@ export async function fetchBatchFulfillmentConfig(
     nextBatchCutoff: data.next_batch_cutoff ?? "",
     nextFulfillmentDays: (data.next_fulfillment_days || []).map(mapDay),
     upcomingCycles: (data.upcoming_cycles || []).map((c) => ({
+      seriesKey: c.series_key,
       openAt: c.open_at,
       cutoffAt: c.cutoff_at,
       fulfillmentDays: (c.fulfillment_days || []).map(mapDay),
@@ -1870,14 +2007,10 @@ export async function fetchBatchFulfillmentConfig(
   };
 }
 
-/**
- * Fetch the delivery cities configured for a restaurant, or — when `tourId` is
- * given — that tour's own cities, which are the only ones it delivers to.
- */
-export async function fetchDeliveryCities(restaurantId: string, tourId?: number): Promise<string[]> {
+
+export async function fetchDeliveryCities(restaurantId: string, signal?: AbortSignal): Promise<string[]> {
   const q = new URLSearchParams({ restaurant_id: restaurantId });
-  if (tourId) q.set("tour_id", String(tourId));
-  const res = await fetch(`${PUBLIC_PREFIX}/delivery/cities?${q.toString()}`);
+  const res = await fetch(`${PUBLIC_PREFIX}/delivery/cities?${q.toString()}`, { signal });
   if (!res.ok) return [];
   const data = await handleResponse<{ cities: string[] }>(res);
   return data.cities ?? [];
@@ -1943,24 +2076,16 @@ export async function fetchCourierTracking(
  */
 export type DeliveryCheckResult = {
   offer_pickup?: boolean;
-  schedule?: { delivery_mode: "customer" | "automatic" | "restaurant"; slots_by_date: Record<string, SchedulingTimeSlot[]>; require_prepayment: boolean; lead_time_minutes: number; };
+  schedule?: DeliveryCalendar;
   deliverable: boolean;
   resolved: boolean;
-  /**
-   * Why delivery is or is not available.
-   *
-   * A tour check (`tourId` set) answers with its OWN reasons, never the ordinary
-   * ones: `tour_not_found`, `tour_closed`, `tour_address_outside_zone`,
-   * `tour_address_unresolved`. Only `tour_address_unresolved` sets
-   * `resolved: false`. Do not match tour answers against `outside_zone` /
-   * `address_unresolved` — those never come back on a tour.
-   */
+
   reason: string;
-  /** Flat delivery fee: the matched zone's, or the tour's own (0 when free / no match). */
+
   delivery_fee?: number;
   /** Minimum cart subtotal; null when it defers to the global minimum. */
   min_order?: number | null;
-  /** Ordinary zone checks only. A tour answer carries neither zone_id nor zone_name. */
+
   zone_id?: number;
   zone_name?: string;
 };
@@ -1972,8 +2097,7 @@ export async function checkDeliveryAddress(params: {
   lng?: number;
   address?: string;
   city?: string;
-  /** On a tour, the address is validated against THAT tour's zone alone. */
-  tourId?: number;
+
 }): Promise<DeliveryCheckResult> {
   const q = new URLSearchParams({ restaurant_id: params.restaurantId });
   if (params.lat != null && params.lng != null) {
@@ -1982,7 +2106,6 @@ export async function checkDeliveryAddress(params: {
   }
   if (params.address) q.set('address', params.address);
   if (params.city) q.set('city', params.city);
-  if (params.tourId) q.set('tour_id', String(params.tourId));
   if (params.items?.length) q.set('items', params.items.map(item => `${item.itemId}:${Math.max(1,item.quantity)}`).join(','));
   const res = await fetch(`${PUBLIC_PREFIX}/delivery/check?${q.toString()}`);
   return handleResponse<DeliveryCheckResult>(res);
@@ -2530,6 +2653,8 @@ function _mapCateringQuote(q: any): CateringQuoteResult {
 export async function createCateringQuote(
   payload: CateringQuotePayload
 ): Promise<CateringQuoteResult> {
+  const customerPhone = normalizeCustomerPhone(payload.customerPhone);
+  if (!customerPhone) throw new Error('invalid_customer_phone');
   const res = await fetch(
     `${CUSTOMER_API_PREFIX}/catering/quotes?restaurant_id=${payload.restaurantId}`,
     {
@@ -2547,7 +2672,7 @@ export async function createCateringQuote(
         preference: payload.preference,
         notes: payload.notes,
         customer_name: payload.customerName,
-        customer_phone: payload.customerPhone,
+        customer_phone: customerPhone,
         customer_email: payload.customerEmail || undefined,
         customer_locale: payload.customerLocale || undefined,
         event_city: payload.eventCity,
@@ -2640,6 +2765,7 @@ export async function fetchWebsiteFeed(url: string, signal: AbortSignal): Promis
 
 /** A place refinement or a complete address signed by Foody's lookup service. */
 export type DeliveryAddressSuggestion = {
+  observation?: import("@/lib/address-field-observation").AddressChoiceOutcome;
   /** Incomplete places refine the search; only a complete address carries a token. */
   kind?: 'street' | 'place' | 'prediction';
   lookup_token?: string;
@@ -2658,7 +2784,16 @@ export type DeliveryAddressSuggestion = {
 export async function fetchAddressAutocompleteConfig(restaurantId: string) {
   const query = new URLSearchParams({ restaurant_id: restaurantId });
   const response = await fetch(`${PUBLIC_PREFIX}/address-autocomplete/config?${query}`, { cache: 'no-store' });
-  return handleResponse<{ available: boolean; enabled: boolean; provider: 'google' }>(response);
+  return handleResponse<{ available: boolean; enabled: boolean; provider: 'google'; observation_until?: string }>(response);
+}
+
+/** Sends a field outcome to Foody for an opted-in service. Checkout is independent of its delivery. */
+export async function observeDeliveryAddressField(restaurantId: string, event: import('@/lib/address-field-observation').AddressFieldEvent) {
+  const query = new URLSearchParams({restaurant_id: restaurantId});
+  await fetch(`${PUBLIC_PREFIX}/address-autocomplete/observations?${query}`, {
+    method: 'POST', headers: {'Content-Type':'application/json'}, credentials: 'omit',
+    body: JSON.stringify({event}), keepalive: true, cache: 'no-store',
+  });
 }
 
 /** Searches delivery addresses in the restaurant's configured country through the server-side provider proxy. */
@@ -2668,23 +2803,244 @@ export async function autocompleteDeliveryAddress(restaurantId: string, text: st
   return (await handleResponse<{ suggestions: DeliveryAddressSuggestion[] }>(response)).suggestions;
 }
 
-/** Resolves only the chosen signed prediction; the server enforces the details budget. */
+/** Resolves the Google prediction chosen by the guest. */
 export async function resolveDeliveryAddress(restaurantId: string, lookupToken: string, signal?: AbortSignal) {
   const query = new URLSearchParams({ restaurant_id: restaurantId });
   const response = await fetch(`${PUBLIC_PREFIX}/address-autocomplete/resolve?${query}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lookup_token: lookupToken }), signal, cache: 'no-store' });
   return (await handleResponse<{ suggestion: DeliveryAddressSuggestion }>(response)).suggestion;
 }
 
+/** Confirms the guest's postal address and, when supplied, the entrance they selected. */
+export async function confirmDeliveryAddress(restaurantId: string, address: { address: string; city: string; lat?: number; lng?: number }, signal?: AbortSignal) {
+  const query = new URLSearchParams({ restaurant_id: restaurantId });
+  const response = await fetch(`${PUBLIC_PREFIX}/address-autocomplete/confirm?${query}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(address), signal, cache: 'no-store',
+  });
+  return (await handleResponse<{ suggestion: DeliveryAddressSuggestion }>(response)).suggestion;
+}
+
+/** Locates the municipality to open the map. Its centre is never a delivery point. */
+export async function findDeliveryCity(restaurantId: string, city: string, signal: AbortSignal) {
+  const query = new URLSearchParams({ restaurant_id: restaurantId, city });
+  return handleResponse<{ found: boolean; lat?: number; lng?: number }>(await fetch(`${PUBLIC_PREFIX}/geocode?${query}`, { signal, cache: 'no-store' }));
+}
+
 /** Return a restaurant-scoped tile URL without sending a provider key to the browser. */
-export async function fetchDeliveryMapConfig(restaurantId: string): Promise<{ provider: string; tileUrl: string }> {
-  const response = await fetch(`${PUBLIC_PREFIX}/delivery/map-config?restaurant_id=${encodeURIComponent(restaurantId)}&capabilities=google-tiles-v1`);
+export async function fetchDeliveryMapConfig(restaurantId: string): Promise<{ provider: 'google'; tileUrl: string }> {
+  const response = await fetch(`${PUBLIC_PREFIX}/delivery/map-config?restaurant_id=${encodeURIComponent(restaurantId)}`);
   const config = await handleResponse<{ provider: string; tile_url: string }>(response);
-  if (!['google', 'geoapify', 'openstreetmap'].includes(config.provider) || typeof config.tile_url !== 'string') throw new Error('Map unavailable');
-  return { provider: config.provider, tileUrl: config.tile_url.startsWith('/') ? API_BASE + config.tile_url.replace('{style}', 'positron') : config.tile_url };
+  if (config.provider !== 'google' || !config.tile_url?.startsWith('/api/v1/public/delivery/map/google/')) throw new Error('Map unavailable');
+  return { provider: config.provider, tileUrl: API_BASE + config.tile_url };
 }
 
 /** Mandatory Google attribution for the visible map; credentials stay server-side. */
 export async function fetchDeliveryMapAttribution(restaurantId: string, bounds: { north: number; south: number; east: number; west: number; zoom: number }): Promise<{ copyright: string }> {
  const query = new URLSearchParams({ restaurant_id: restaurantId, ...Object.fromEntries(Object.entries(bounds).map(([key, value]) => [key, String(value)])) });
  return handleResponse(await fetch(`${PUBLIC_PREFIX}/delivery/map-viewport?${query}`));
+}
+
+
+/** Staff-prepared basket; excludes profiles, customer contacts and payment metadata. */
+export type OrderEventConfig = { name:string; guests:number; event_date:string; event_time:string; venue:string; contact:string; notes:string; require_guests:boolean; require_date:boolean; require_time:boolean; allow_date_change?:boolean; payment_mode:"none"|"full"|"deposit"|"hold"|"deposit_hold";revision?:number;hold_type?:"fixed"|"percent";hold_value?:number;hold?:{status:"pending"|"declined"|"verified";amount_minor:number;currency:string;verified_at?:string};deposit_type:"fixed"|"percent";deposit_value:number;balance_due_date:string;finalized_at?:string };
+
+export type InternalCheckout = {
+  event_config?: OrderEventConfig;
+  paid: boolean;
+  event_completed?: boolean;
+  hold_required?: boolean;
+  collected_amount?: number;
+  mode?: 'link' | 'card';
+  started?: boolean;
+  items?: import('@/lib/internal-checkout').PreparedCheckoutItem[];
+  total?: number;
+  delivery_fee?: number;
+  discount_amount?: number;
+  currency?: string;
+  order_type?: 'pickup' | 'delivery';
+  scheduled_for?: string | null;
+  window_start?: string | null;
+  window_end?: string | null;
+  expires_at?: string;
+};
+
+export type InternalCheckoutDetails = {
+  expected_event_revision?: number;
+  authorize_hold?: boolean;
+  expected_hold_amount_minor?: number;
+  event?: Pick<OrderEventConfig,"name"|"guests"|"event_date"|"event_time"|"venue"|"contact"|"notes">;
+  expected_total_minor?: number;
+  custom_fields?: Record<string, string | boolean>;
+  name?: string; phone?: string; email?: string; locale?: string;
+  address?: string; city?: string; floor?: string; apartment?: string; entry_code?: string; notes?: string;
+};
+
+/** Loads a private prepared basket using its capability token. */
+export async function fetchInternalCheckout(restaurantId: string, orderId: string, token: string, signal?: AbortSignal): Promise<InternalCheckout> {
+  const query = new URLSearchParams({ restaurant_id: restaurantId });
+  const response = await fetch(`${PUBLIC_PREFIX}/orders/${encodeURIComponent(orderId)}/internal-checkout?${query}`, {
+    headers: { 'X-Receipt-Token': token }, cache: 'no-store', referrerPolicy: 'no-referrer', signal,
+  });
+  return handleResponse<InternalCheckout>(response);
+}
+
+/** Binds contact details once and resumes the same hosted Sumit payment on retries. */
+export async function payInternalCheckout(restaurantId: string, orderId: string, token: string, details: InternalCheckoutDetails): Promise<string> {
+  const query = new URLSearchParams({ restaurant_id: restaurantId });
+  const provider = 'sumit';
+  const { data: result, requestId } = await commerceRequest<{ payment_url: string; completed?: boolean }>(
+    `${PUBLIC_PREFIX}/orders/${encodeURIComponent(orderId)}/internal-checkout?${query}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Receipt-Token': token },
+    cache: 'no-store', referrerPolicy: 'no-referrer', body: JSON.stringify(details),
+  }, { event: 'payment_link.create_failed', provider });
+  const telemetry = { requestId, provider } as const;
+  if (result.completed) {
+    return `/order/confirmation/${encodeURIComponent(orderId)}?${new URLSearchParams({restaurantId,t:token})}`;
+  }
+  try {
+    const target = new URL(result.payment_url);
+    if (target.protocol !== 'https:' || target.username || target.password || target.port ||
+      !(target.hostname === 'sumit.co.il' || target.hostname.endsWith('.sumit.co.il'))) throw new Error('Invalid payment destination');
+  } catch (error) {
+    reportCommerceEvent('payment_link.create_failed', telemetry);
+    throw error;
+  }
+  reportCommercePaymentLink(result.payment_url, telemetry);
+  return result.payment_url;
+}
+
+
+/** Calculates restaurant-owned delivery fees and the total for the recipient's review. */
+export async function quoteInternalCheckout(restaurantId: string, orderId: string, token: string, details: InternalCheckoutDetails): Promise<{ delivery_fee: number; discount_amount: number; total: number }> {
+  const query = new URLSearchParams({ restaurant_id: restaurantId });
+  const response = await fetch(`${PUBLIC_PREFIX}/orders/${encodeURIComponent(orderId)}/internal-checkout/quote?${query}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Receipt-Token': token },
+    cache: 'no-store', referrerPolicy: 'no-referrer', body: JSON.stringify(details),
+  });
+  return handleResponse(response);
+}
+
+
+/** Read the enabled restaurant program through the same-origin, non-authenticating gateway. */
+export async function fetchLoyaltyProgram(restaurantId: number, signal?: AbortSignal): Promise<LoyaltyProgram> {
+  const res = await fetch(`${CUSTOMER_API_PREFIX}/loyalty/program?restaurant_id=${restaurantId}`, { cache: "no-store", credentials: "same-origin", signal, redirect: "error" });
+  const data = await handleResponse<{ program: unknown }>(res);
+  const p = checkedLoyaltyProgram(data.program);
+  if (!p.enabled) throw new ApiError("loyalty_not_available", 404);
+  return p;
+}
+
+/** Bind a private read to the visible account; the session itself stays HttpOnly. */
+export async function fetchLoyaltyMembership(restaurantId: number, account: number, signal?: AbortSignal): Promise<LoyaltyMembershipSnapshot> {
+  const res = await fetch(`${CUSTOMER_API_PREFIX}/me/loyalty-membership?restaurant_id=${restaurantId}`, { cache: "no-store", credentials: "same-origin", headers: { "X-Foody-Loyalty-Account": String(account) }, signal, redirect: "error" });
+  return checkedLoyaltyMembership(await handleResponse<unknown>(res));
+}
+
+/** Send only explicitly accepted original terms, without automatic retry or identity payload. */
+export async function enrollLoyaltyMembership(restaurantId: number, account: number, input: LoyaltyEnrollmentInput): Promise<LoyaltyMembershipSnapshot> {
+  checkedLoyaltyEnrollment(input);
+  const res = await fetch(`${CUSTOMER_API_PREFIX}/me/loyalty-membership?restaurant_id=${restaurantId}`, { method: "POST", cache: "no-store", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-Foody-Loyalty-Account": String(account) }, body: JSON.stringify(input), redirect: "error" });
+  const result = checkedLoyaltyMembership(await handleResponse<unknown>(res));
+  if (!result.membership || result.program?.id !== input.program_id || result.membership.accepted_terms_version !== input.accepted_terms_version || result.membership.status !== "active") throw new Error("loyalty_invalid_response");
+  return result;
+}
+
+/** Record an activity for the current restaurant and signed-in customer. */
+export async function submitLoyaltyActivity(restaurant:number, account:number, input:import('@/lib/types').LoyaltyActivityInput):Promise<LoyaltyMembershipSnapshot>{
+  const response=await fetch(`${CUSTOMER_API_PREFIX}/me/loyalty-activity?restaurant_id=${restaurant}`,{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json','X-Foody-Loyalty-Account':String(account)},body:JSON.stringify(input)});
+  return checkedLoyaltyMembership(await handleResponse<unknown>(response));
+}
+
+/** Read issued rights with the same HttpOnly identity consistency as membership. */
+export async function fetchLoyaltyRewards(restaurantId: number, account: number, cursor: string, signal?: AbortSignal): Promise<import("@/lib/types").LoyaltyRewardsPage> {
+  const query = new URLSearchParams({ restaurant_id: String(restaurantId) });
+  if (cursor) query.set("cursor",cursor);
+  const res = await fetch(`${CUSTOMER_API_PREFIX}/me/loyalty-rewards?${query}`, { cache: "no-store", credentials: "same-origin", headers: { "X-Foody-Loyalty-Account": String(account) }, signal, redirect: "error" });
+  return checkedLoyaltyRewards(await handleResponse<unknown>(res));
+}
+
+/** Recover a committed owned checkout without creating an order or payment. */
+export async function fetchLoyaltyCheckout(restaurant:number,account:number,id:string):Promise<OrderResponse> {
+ const res=await fetch(`${CUSTOMER_API_PREFIX}/loyalty/checkouts/${id}?restaurant_id=${restaurant}`,{credentials:"same-origin",cache:"no-store",headers:{"X-Foody-Loyalty-Account":String(account)},redirect:"error"});
+ const data=await handleResponse<{order:{id:number;total_amount:number;currency:string;payment_status:PaymentStatus;order_status:OrderStatus;payment_method:string;receipt_token:string;loyalty_checkout_state?:OrderResponse["loyaltyCheckoutState"];loyalty_payment_url?:string}}>(res);
+ if(!Number.isSafeInteger(data.order?.id)||data.order.id<1||!Number.isFinite(data.order.total_amount)||data.order.total_amount<0||!["ILS","EUR","USD","GBP"].includes(data.order.currency)||typeof data.order.receipt_token!=="string"||!data.order.receipt_token) throw new Error("loyalty_invalid_response");
+ if(data.order.loyalty_checkout_state!==undefined&&!["open","attempted","closing","closed","no_charge","settled"].includes(data.order.loyalty_checkout_state)) throw new Error("loyalty_invalid_response");
+ if(data.order.loyalty_payment_url!==undefined){const url=new URL(data.order.loyalty_payment_url);if(url.protocol!=="https:"||url.username||url.password)throw new Error("loyalty_invalid_response")}
+ return {orderId:String(data.order.id),total:data.order.total_amount,currency:data.order.currency,paymentStatus:data.order.payment_status,orderStatus:data.order.order_status,paymentMethod:data.order.payment_method,receiptToken:data.order.receipt_token,loyaltyCheckoutState:data.order.loyalty_checkout_state,loyaltyPaymentUrl:data.order.loyalty_payment_url};
+}
+/** Explicitly prevent a delayed, still-uncreated order request from taking effect. */
+export async function cancelLoyaltyCheckout(restaurant:number,account:number,id:string):Promise<{cancelled:boolean;order?:OrderResponse}> {
+ const res=await fetch(`${CUSTOMER_API_PREFIX}/loyalty/checkouts/${id}/cancel?restaurant_id=${restaurant}`,{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"X-Foody-Loyalty-Account":String(account)},redirect:"error"});
+ const data=await handleResponse<{cancelled:boolean}>(res);if(typeof data.cancelled!=="boolean") throw new Error("loyalty_invalid_response");
+ if(data.cancelled) return {cancelled:true};return {cancelled:false,order:await fetchLoyaltyCheckout(restaurant,account,id)};
+}
+
+
+/** Read owned issuance metadata without creating a card or claiming installation. */
+export async function fetchLoyaltyWallet(
+  restaurant: number,
+  account: number,
+  signal?: AbortSignal,
+): Promise<import("@/lib/types").LoyaltyWalletCapabilities> {
+  const response = await fetch(
+    `${CUSTOMER_API_PREFIX}/loyalty/wallet?restaurant_id=${restaurant}`,
+    {
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { "X-Foody-Loyalty-Account": String(account) },
+      redirect: "error",
+      signal,
+    },
+  );
+  return checkedWalletCapabilities(await handleResponse<unknown>(response));
+}
+
+/** Explicitly prepare the same account's Google card and return a short reference URL. */
+export async function createGoogleLoyaltyWallet(
+  restaurant: number,
+  account: number,
+  assertion: import("@/lib/types").LoyaltyWalletAssertion,
+  signal?: AbortSignal,
+): Promise<string> {
+  const input = checkedWalletAssertion(assertion);
+  const response = await fetch(
+    `${CUSTOMER_API_PREFIX}/loyalty/wallet/cards/google?restaurant_id=${restaurant}`,
+    {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Foody-Loyalty-Account": String(account),
+      },
+      body: JSON.stringify(input),
+      redirect: "error",
+      signal,
+      referrerPolicy: "no-referrer",
+    },
+  );
+  return checkedGoogleWalletURL(await handleResponse<unknown>(response));
+}
+
+/** Revoke only the explicitly selected owned card; membership and rewards remain. */
+export async function revokeLoyaltyWallet(
+  restaurant: number,
+  account: number,
+  card: import("@/lib/types").LoyaltyWalletCard,
+  signal?: AbortSignal,
+): Promise<void> {
+  const response = await fetch(
+    `${CUSTOMER_API_PREFIX}/loyalty/wallet/cards/${card.platform}/${encodeURIComponent(card.id)}/revoke?restaurant_id=${restaurant}`,
+    {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { "X-Foody-Loyalty-Account": String(account) },
+      redirect: "error",
+      signal,
+    },
+  );
+  if (response.status !== 204) {
+    await handleResponse<unknown>(response);
+    throw new ApiError("wallet_unavailable", 503);
+  }
 }

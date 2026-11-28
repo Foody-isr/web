@@ -18,6 +18,11 @@ export async function customerAPIURL(path: string): Promise<string> {
   return `${origin}/api/v1/public/${path.replace(/^\/+/, "")}`;
 }
 
+/** Returns the external hostname presented to the storefront, without its port. */
+export function checkoutRequestHostname(request: NextRequest): string {
+  return (request.headers.get("host") || request.nextUrl.host).toLowerCase().replace(/:\d+$/, "");
+}
+
 export async function customerSessionToken(): Promise<string | null> {
   return (await cookies()).get(COOKIE_NAME)?.value ?? null;
 }
@@ -65,6 +70,10 @@ export function browserSafeResponse(response: Response): Response {
   const headers = new Headers({ "Cache-Control": "no-store" });
   const contentType = response.headers.get("content-type");
   if (contentType) headers.set("Content-Type", contentType);
+  const requestId = response.headers.get("X-Request-ID");
+  if (requestId && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(requestId)) {
+    headers.set("X-Request-ID", requestId);
+  }
   return new Response(response.body, { status: response.status, headers });
 }
 

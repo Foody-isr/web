@@ -15,22 +15,24 @@
     "test:visual:update": "playwright test --update-snapshots",
     "sandbox": "ladle serve --port 61000",
     "sandbox:build": "ladle build",
-    "test:dependencies": "node --test scripts/braces-security.test.cjs"
+    "test:dependencies": "node --test scripts/braces-security.test.cjs scripts/check-npm-audit.test.mjs"
   },
   "dependencies": {
     "@heroicons/react": "^2.1.5",
+    "@sentry/nextjs": "11.0.0",
     "@tanstack/react-query": "^5.29.7",
     "clsx": "^2.1.1",
     "framer-motion": "^11.2.4",
     "jsqr": "^1.4.0",
     "leaflet": "^1.9.4",
-    "next": "15.5.26",
+    "libphonenumber-js": "1.13.15",
+    "next": "15.5.28",
     "openpgp": "6.3.2",
     "qrcode.react": "^4.2.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-leaflet": "5.0.0",
-    "zod": "^3.25.76",
+    "zod": "^4.6.7",
     "zustand": "^4.5.2"
   },
   "devDependencies": {
@@ -41,19 +43,20 @@
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "autoprefixer": "^10.4.19",
+    "braces": "file:vendor/braces",
     "eslint": "^8.57.0",
-    "eslint-config-next": "15.5.26",
+    "eslint-config-next": "15.5.28",
     "postcss": "8.5.28",
     "prettier": "^3.2.5",
     "tailwindcss": "^3.4.4",
     "tsx": "^4.23.15",
-    "typescript": "^5.4.5",
-    "braces": "file:vendor/braces"
+    "typescript": "^5.4.5"
   },
   "overrides": {
     "@swc/helpers": "^0.5.17",
     "postcss": "$postcss",
-    "braces": "$braces"
+    "braces": "$braces",
+    "vite": "6.4.4"
   },
   "imports": {
     "#foody-runtime-fetch": {

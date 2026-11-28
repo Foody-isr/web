@@ -4,8 +4,11 @@ import test from "node:test";
 import {
   buildPaymentFailureURL,
   classifyPaymentReturn,
+  embeddedOrderPaymentHref,
+  guestOrderPayment,
   waitForPaymentReturn,
 } from "../payment-return";
+import { verifoneIframeEvent, verifoneIframePresentation } from "../verifone-iframe";
 import type { OrderResponse, PaymentStatus } from "../types";
 
 function order(paymentStatus: PaymentStatus): OrderResponse {
@@ -17,6 +20,58 @@ function order(paymentStatus: PaymentStatus): OrderResponse {
     paymentStatus,
   };
 }
+
+test("embedded checkout stays on the storefront and retains the published order page", () => {
+  const payment = new URL("https://app.foody-pos.co.il/order/payment/465?restaurantId=17&t=synthetic");
+  const summary = new URL("https://restaurant.example/order/confirmation/465?restaurantId=17&t=synthetic&pageSlug=commander");
+  assert.equal(embeddedOrderPaymentHref(payment, summary), "/order/payment/465?restaurantId=17&t=synthetic&pageSlug=commander");
+  summary.searchParams.delete("t");
+  assert.equal(embeddedOrderPaymentHref(payment, summary), "/order/payment/465?restaurantId=17&pageSlug=commander&t=synthetic");
+  payment.searchParams.set("restaurantId", "18");
+  assert.equal(embeddedOrderPaymentHref(payment, summary), null);
+});
+
+test("the embedded form and checkout events require the expected Verifone origin and frame", () => {
+  const origin = "https://cst.checkout.vficloud.net";
+  const checkoutId = "38615263-ed67-4774-bddd-7407edc0b700";
+  const loader = origin + "/v2/loader.js?checkoutId=" + checkoutId;
+  assert.deepEqual(verifoneIframePresentation(loader), { origin, kind: "loader" });
+  assert.deepEqual(verifoneIframePresentation("https://cst.test-gsc.vfims.com/v2/checkout/fixture/view"), {
+    origin: "https://cst.test-gsc.vfims.com",
+    kind: "frame",
+  });
+  for (const url of [
+    loader.replace(".net/", ".net.example/"),
+    loader.replace("https://", "https://fixture@"),
+    loader.replace("https://", "http://"),
+    loader.replace(checkoutId, "invalid"),
+    loader + "&checkoutId=" + checkoutId,
+    loader + "&containerId=another-container",
+    origin + "/v2/checkout/fixture/view",
+  ]) assert.equal(verifoneIframePresentation(url), null);
+  const frame = {} as Window;
+  const valid = { source: frame, origin, data: { event: "CHECKOUT_COMPLETED" } } as MessageEvent;
+  assert.equal(verifoneIframeEvent(valid, frame, origin), "CHECKOUT_COMPLETED");
+  assert.equal(verifoneIframeEvent(valid, {} as Window, origin), null);
+  assert.equal(verifoneIframeEvent({ ...valid, origin: "https://example.invalid" }, frame, origin), null);
+  assert.equal(verifoneIframeEvent({ ...valid, data: { type: "PAID" } }, frame, origin), null);
+});
+
+test("a hosted return can resume a pending order but never terminal, uncertain or settled money", () => {
+  const saved = { ...order("pending"), paymentMethod: "pay_now", orderType: "delivery" as const };
+  assert.equal(guestOrderPayment(saved).canPay, true);
+  for (const paymentStatus of ["authorized", "paid", "partially_paid", "refunded"] as const) {
+    assert.equal(guestOrderPayment({ ...saved, paymentStatus }).canPay, false);
+  }
+  for (const orderStatus of ["cancelled", "rejected", "refunded"] as const) {
+    assert.equal(guestOrderPayment({ ...saved, orderStatus }).canPay, false);
+  }
+  assert.equal(guestOrderPayment({ ...saved, lifecycleV2: { kind: "unavailable" } }).canPay, false);
+  assert.equal(guestOrderPayment({ ...saved, paymentMethod: "cash" }).canPay, false);
+  const cash = { ...saved, paymentMethod: "cash", externalMetadata: { cash_guarantee: { status: "pending" } } };
+  assert.equal(guestOrderPayment(cash).canPay, true);
+  assert.equal(guestOrderPayment({ ...cash, externalMetadata: { cash_guarantee: { status: "authorized" } } }).canPay, false);
+});
 
 test("classifyPaymentReturn only confirms server-owned paid states", () => {
   assert.equal(classifyPaymentReturn("paid"), "confirmed");
@@ -97,4 +152,14 @@ test("payment polling ignores a paid response arriving after cancellation", asyn
     return order("paid");
   }, { signal: controller.signal });
   assert.equal(result.outcome, "pending");
+});
+
+test('a verified cash reservation confirms the order while leaving cash due', async () => {
+  const serverOrder = { ...order('unpaid'), externalMetadata: { cash_guarantee: { status: 'authorized', amount_minor: 4250, currency: 'EUR' } } };
+  const result = await waitForPaymentReturn(async () => serverOrder, { maxAttempts: 1 });
+  assert.equal(result.outcome, 'confirmed');
+  assert.equal(result.order?.paymentStatus, 'unpaid');
+  assert.equal(classifyPaymentReturn('unpaid', 'pending'), 'declined');
+  assert.equal(classifyPaymentReturn('unpaid', 'released'), 'declined');
+  assert.equal(classifyPaymentReturn('refunded', 'authorized'), 'declined');
 });

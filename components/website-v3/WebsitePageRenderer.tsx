@@ -21,6 +21,7 @@ import { RestaurantThemeProvider } from "@/lib/restaurant-theme";
 import { applyWebsiteV3PageAppearance } from "@/lib/websiteV3Appearance";
 import { materializePublishedWebsitePages } from "@/lib/websiteConfig";
 import { CartOverlayController } from "@/components/CartOverlayController";
+import { PublishedMobileTab } from "@/components/mobile-experience/PublishedMobileTab";
 
 export { rendererKind } from "./WebsitePageView";
 
@@ -31,12 +32,14 @@ export async function WebsitePageRenderer({
   pages,
   searchParams,
   cateringPath,
+  registerMobileTab = true,
 }: {
   restaurant: Restaurant;
   page: WebsiteV3Page;
   pages?: WebsiteV3Page[];
   searchParams?: WebsitePageSearchParams;
   cateringPath?: { serviceSlug: string; itemSlug?: string };
+  registerMobileTab?: boolean;
 }) {
   const preview = first(searchParams?.preview) === "1";
 
@@ -97,7 +100,7 @@ export async function WebsitePageRenderer({
     pages ? materializePublishedWebsitePages(restaurant, pages) : restaurant,
     page,
   );
-  return (
+  const content = (
     <RestaurantThemeProvider
       config={renderedRestaurant.websiteConfig ?? null}
       pageMode="website"
@@ -113,6 +116,7 @@ export async function WebsitePageRenderer({
       </CartOverlayController>
     </RestaurantThemeProvider>
   );
+  return cateringPath || !registerMobileTab ? content : <PublishedMobileTab searchParams={searchParams}>{content}</PublishedMobileTab>;
 }
 
 function first(value?: string | string[]): string | undefined {

@@ -5,7 +5,7 @@ import type { WebsiteOrderDesign } from "./websiteOrder";
 export function woltOrderColorVariables(): Record<string, string> {
   const roles = {
     background: "#000000", heading: "#ffffff", bar_background: "#222222",
-    category_text: "#aaaaaa", pill_background: "transparent",
+    menu_text: "#aaaaaa", category_text: "#aaaaaa", pill_background: "transparent",
     active_background: "transparent", active_text: "#009fca",
     card_background: "transparent", card_title: "#ffffff", card_price: "#009fca",
     card_description: "#aaaaaa", card_border: "#333333",
@@ -15,10 +15,12 @@ export function woltOrderColorVariables(): Record<string, string> {
   ]));
 }
 
-/** Service and scheduling dialogs share a global style, inheriting the menu by default. */
-export function orderFulfillmentColorVariables(palette: unknown, design?: WebsiteOrderDesign): Record<string, string> {
-  const id = design?.fulfillmentColorStyle && design.fulfillmentColorStyle !== "default"
-    ? design.fulfillmentColorStyle : design?.colorStyle;
+/** Dedicated steps inherit the service window's style unless assigned their own. */
+export function orderFulfillmentColorVariables(
+  palette: unknown, design?: WebsiteOrderDesign, step?: "pickup" | "delivery",
+): Record<string, string> {
+  const stepStyle = step && design?.stepColorStyles[step];
+  const id = [stepStyle, design?.fulfillmentColorStyle].find(style => style && style !== "default") || design?.colorStyle;
   const style = resolveSiteColorStyle(palette, id);
   return {
     ...(style ? siteColorVariables(style) : {}),

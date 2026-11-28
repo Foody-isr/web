@@ -1,4 +1,10 @@
 "use client";
+
+import { useLoyaltyCheckout } from "@/components/LoyaltyCheckout";
+import { usePreparedCheckout } from "@/lib/usePreparedCheckout";
+import { EventCheckoutFields } from "@/components/EventCheckoutFields";
+import { eventOrderCopy } from "@/lib/event-order-copy";
+import { preparedCheckoutCartLines } from "@/lib/internal-checkout";
 import { hasOrderingTestAccess } from "@/lib/availability";
 
 import { requiresPreorderCalendar } from "@/lib/websiteFulfillment";
@@ -15,11 +21,14 @@ import { formatLeadDuration, itemPreparationMinutes } from "@/lib/fulfillment";
 import { CommerceFulfillment } from "@/components/CommerceFulfillment";
 import { CommerceCartItems } from "@/components/CommerceCartItems";
 import { CommerceOrderSummary } from "@/components/CommerceOrderSummary";
+import { WeightHoldNotice } from "@/components/WeightHoldNotice";
+import { weightHoldPreview } from "@/lib/checkout-payment";
 import { ItemModal } from "@/components/ItemModal";
 import { WebsiteFulfillmentDialog } from "@/components/website-v3/WebsiteFulfillmentDialog";
 import { normalizeWebsiteOrder, websiteOrderCopy } from "@/lib/websiteOrder";
 import { useCartStore } from "@/store/useCartStore";
 import { useI18n } from "@/lib/i18n";
+import { samePostalBuilding } from "@/lib/delivery-address-input";
 import { DeliveryAddressAutocomplete } from "@/components/DeliveryAddressAutocomplete";
 import { useAddressAutocomplete } from "@/hooks/useAddressAutocomplete";
 import { useCustomerCheckoutProfile } from "@/hooks/useCustomerCheckoutProfile";
@@ -32,9 +41,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } fr
 import { useResolvedTheme } from "@/lib/themes/useResolvedTheme";
 import Link from "next/link";
 import {
+  ApiError,
   createOrder,
   fetchMenu,
-  fetchTour,
   sendOTP,
   verifyOTP,
   fetchRestaurant,
@@ -61,10 +70,12 @@ import {
   checkRestaurantAvailability,
 } from "@/lib/availability";
 import { LanguageToggle } from "@/components/LanguageToggle";
-import CheckoutBuilderFields from "@/components/CheckoutBuilderFields";
+import { CheckoutScheduleCalendar } from "./CheckoutScheduleCalendar";
+import CheckoutBuilderFields, { CheckoutFieldLabel, checkoutControlClass } from "@/components/CheckoutBuilderFields";
 import { DeliverySchedulePanel } from "@/components/DeliverySchedulePanel";
 import type { DeliveryCheckResult } from "@/services/api";
 import { OrderDetailsModal, SchedulingIntent } from "@/components/OrderDetailsModal";
+import { customerPhoneCountries, customerPhoneParts, normalizeCustomerPhone } from "@/lib/customer-phone";
 import { ensureCheckoutPhone, resolveCheckoutForm } from "@/lib/checkout-fields";
 import { vatMultiplier, VAT_RATE_PERCENT, currencySymbol, formatMoney, type MoneyFormatter } from "@/lib/constants";
 import { useTableSession } from "@/store/useTableSession";
@@ -77,14 +88,20 @@ import { CheckoutPaymentCard } from "@/components/CheckoutPaymentCard";
 import { CheckoutPreferences } from "@/components/CheckoutPreferences";
 import { CheckoutContactSummary } from "@/components/CheckoutContactSummary";
 import type { CustomerCheckoutProfileInput } from "@/services/api";
-import { VerifoneCardCapture, type VerifoneCardCaptureHandle } from "@/components/VerifoneCardCapture";
+import { VerifoneCardCapture, VerifoneCardInputError, type VerifoneCardCaptureHandle } from "@/components/VerifoneCardCapture";
+import { CheckoutWalletButtons } from "@/components/CheckoutWalletButtons";
+import { requestAppleWallet, requestGoogleWallet, type GoogleWalletClient } from "@/lib/verifone-wallet";
+import type { VerifoneWallet } from "@/lib/types";
+import { confirmDeliveryAddress, chargeVerifoneWallet } from "@/services/api";
 import type { EncryptedCardPayment } from "@/services/api";
-import { resolveSchedulingSelection, formatDateLabel, formatWeekday, fulfillmentItemsFromCart } from "@/lib/scheduling";
+import { resolveSchedulingSelection, resolveDeliverySelection, deliveryModeForDate, deliveryWindowForOrder, formatDateLabel, fulfillmentItemsFromCart } from "@/lib/scheduling";
 import { PageAppearanceScope } from "@/components/PageAppearanceScope";
 import { useCommercePreview } from "@/components/CommercePreviewProvider";
 import { commerceSampleLines } from "@/lib/preview/commerceSample";
 import { useOrderRoutePage } from "@/hooks/useOrderRoutePage";
 import { useCartOverlayNavigation } from "@/hooks/useCartOverlayNavigation";
+import { openHostedOrderPayment } from "@/lib/payment-return";
+import { commerceProvider } from "@/lib/sentry";
 import {
   cashPolicyAllows,
   cashSelectionAllowed,
@@ -92,25 +109,6 @@ import {
   resolveCheckoutPayment,
   type CheckoutPaymentChoice,
 } from "@/lib/checkout-payment";
-
-// Country code options
-const COUNTRY_CODES = [
-  { code: "+972", country: "IL", flag: "🇮🇱" },
-  { code: "+1", country: "US", flag: "🇺🇸" },
-  { code: "+44", country: "GB", flag: "🇬🇧" },
-  { code: "+49", country: "DE", flag: "🇩🇪" },
-  { code: "+33", country: "FR", flag: "🇫🇷" },
-  { code: "+39", country: "IT", flag: "🇮🇹" },
-  { code: "+34", country: "ES", flag: "🇪🇸" },
-  { code: "+7", country: "RU", flag: "🇷🇺" },
-  { code: "+86", country: "CN", flag: "🇨🇳" },
-  { code: "+81", country: "JP", flag: "🇯🇵" },
-  { code: "+82", country: "KR", flag: "🇰🇷" },
-  { code: "+91", country: "IN", flag: "🇮🇳" },
-  { code: "+61", country: "AU", flag: "🇦🇺" },
-  { code: "+55", country: "BR", flag: "🇧🇷" },
-  { code: "+52", country: "MX", flag: "🇲🇽" },
-];
 
 // Loading component
 function CheckoutLoading() {
@@ -161,6 +159,16 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
 
   // Extract params
   const restaurantId = searchParams.get("restaurantId") || "";
+  const preparedOrderId = searchParams.get("preparedOrderId") || "";
+  const preparedToken = searchParams.get("t") || "";
+  const preparedMode = !previewMode && !!preparedOrderId;
+  const prepared = usePreparedCheckout(restaurantId, preparedOrderId, preparedToken, preparedMode);
+  const { data: freshMenu, refetch: refetchAvailability } = useQuery({
+    queryKey: ["checkout-availability", restaurantId],
+    queryFn: () => fetchMenu(restaurantId),
+    enabled: !!restaurantId,
+    staleTime: 0,
+  });
   const autocomplete = useAddressAutocomplete(restaurantId);
   const autocompleteEnabled = previewMode
     ? !!autocomplete.data?.available && !!previewConfig?.delivery?.address_autocomplete
@@ -170,33 +178,11 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
   const tableId = searchParams.get("tableId") || undefined;
   const sessionId = searchParams.get("sessionId") || undefined;
 
-  // A tour cart is a delivery round: the type is not the customer's to choose,
-  // the day is fixed, and the deliverable cities are the tour's own. The CART is
-  // what is being checked out, so its tour wins over anything the URL says —
-  // ?orderType=pickup on a tour cart is stale, not an instruction.
-  //
-  // Read through `hydrated`, exactly like `lines` below: the cart is persisted in
-  // localStorage and only exists on the client. `isTour` drives JSX (the order
-  // type row, the tour day line, the fee, the button label), so reading it raw
-  // renders the ordinary branch on the server and the tour branch on the client
-  // — a hydration mismatch on every single tour checkout.
-  const persistedTourId = useCartStore((s) => s.tourId);
-  const cartTourId = hydrated && !previewMode ? persistedTourId : undefined;
-  // The tour is served only through its dedicated slug endpoint, so the cart
-  // carries the slug to let the checkout re-resolve the tour below. Read through
-  // `hydrated` exactly like `tourId`: it lives in localStorage.
-  const persistedTourSlug = useCartStore((s) => s.tourSlug);
-  const cartTourSlug = hydrated && !previewMode ? persistedTourSlug : undefined;
-  const tourIdParam = searchParams.get("tourId");
-  const tourId = previewMode ? undefined : cartTourId ?? (tourIdParam ? Number(tourIdParam) : undefined);
-  const isTour = !!tourId;
   const [restaurant, setRestaurant] = useState<Restaurant | null>(() =>
     initialRestaurant && String(initialRestaurant.id) === restaurantId ? initialRestaurant : null);
-  const rules = restaurant ? websiteFulfillmentRules(restaurant, isTour) : null;
-  const requestedOrderType: OrderType = isTour
-    ? "delivery"
-    : ((searchParams.get("orderType") as OrderType) || "pickup");
-  const orderType = restaurant && !previewMode ? resolveWebsiteOrderType(restaurant, requestedOrderType, isTour) : requestedOrderType;
+  const rules = restaurant ? websiteFulfillmentRules(restaurant) : null;
+  const requestedOrderType: OrderType = (searchParams.get("orderType") as OrderType) || "pickup";
+  const orderType = preparedMode ? prepared.data?.order_type ?? "pickup" : restaurant && !previewMode ? resolveWebsiteOrderType(restaurant, requestedOrderType) : requestedOrderType;
   // When embedded in the foodyadmin Checkout editor iframe, ?preview=1 disables
   // the cart-empty redirect and lets the parent override checkout_config via
   // postMessage so the owner sees their draft live without publishing.
@@ -208,12 +194,13 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
 
   // Cart state
   const persistedLines = useCartStore((s) => s.lines);
-  const lines = previewMode ? sampleLines : persistedLines;
+  const preparedLines = useMemo(() => preparedCheckoutCartLines(prepared.data?.items ?? [], freshMenu?.items), [prepared.data?.items, freshMenu?.items]);
+  const lines = preparedMode ? preparedLines : previewMode ? sampleLines : persistedLines;
   const cartRestaurantId = useCartStore((s) => s.restaurantId);
   const fulfillmentItems = useMemo(() => fulfillmentItemsFromCart(previewMode ? [] : lines), [previewMode, lines]);
   const total = useCartStore((s) => s.total);
   const persistedCurrency = useCartStore((s) => s.currency);
-  const currency = previewMode ? restaurant?.currency || "ILS" : persistedCurrency;
+  const currency = preparedMode ? prepared.data?.currency || restaurant?.currency || "ILS" : previewMode ? restaurant?.currency || "ILS" : persistedCurrency;
   // Display symbol (₪, $, €…) for the order's currency code. Falls back to the
   // code itself for unknown currencies. Used for all price displays below.
   const currencyLabel = currencySymbol(currency);
@@ -228,11 +215,20 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
   // Restaurant data
   // Shared with the layout's OrderThemeBridge, which resolves this same page's
   // palette. One hook, one query key, one request.
-  const { data: sourceOrderPage } = useOrderRoutePage(
+  const { data: sourceOrderPage, isPending: orderPagePending } = useOrderRoutePage(
     restaurantId,
     pageSlug,
     !previewMode,
   );
+  const sourceOrderDesign = normalizeWebsiteOrder(sourceOrderPage?.appearance_overrides.website_order);
+  const entrySelection = useWebsiteOrderStore(state => state.selections[restaurantId]);
+  const websiteShopping = (!previewMode && !preparedMode) && !tableId && orderType !== "dine_in";
+  const pageModeConfirmed = Boolean(sourceOrderPage && entrySelection?.cataloguePage === sourceOrderPage.slug && entrySelection.orderType === orderType);
+  const catalogueMode = websiteShopping && (!sourceOrderPage || sourceOrderDesign.chooseBeforeMenu) &&
+    (searchParams.get("service") === orderType || pageModeConfirmed) ? orderType : undefined;
+  const needsServiceChoice = websiteShopping && sourceOrderDesign.chooseBeforeMenu &&
+    rules?.canChooseOnMenu === true && rules.canChooseMode && !catalogueMode;
+  const waitingForOrderPage = websiteShopping && searchParams.get("browse") === "1" && orderPagePending;
 
   // The rate shown to the guest is the restaurant's own — a tax breakdown is a
   // fiscal statement, and 18% is only right in Israel.
@@ -251,6 +247,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
   const contactFieldsRef = useRef<HTMLDivElement>(null);
   const detailsEditRef = useRef<HTMLButtonElement>(null);
   const [detailsEditing, setDetailsEditing] = useState(false);
+  const [checkedPreviewDraft, setCheckedPreviewDraft] = useState<typeof previewDraft>(null);
   const [detailsInitializedScope, setDetailsInitializedScope] = useState("");
   const [contactFieldsValid, setContactFieldsValid] = useState(false);
   const otpRef = useRef<HTMLDivElement>(null);
@@ -262,13 +259,16 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
   const [customerName, setCustomerName] = useState("");
   const [billingNameError, setBillingNameError] = useState(false);
   const [customerPhone, setCustomerPhone] = useState("");
+  const [phoneError, setPhoneError] = useState(false);
   const [customerEmail, setCustomerEmail] = useState("");
-  const [countryCode, setCountryCode] = useState("+972");
+  const countryCodes = useMemo(() => customerPhoneCountries(restaurant?.countryCode), [restaurant?.countryCode]);
+  const [phoneCountrySelection, setPhoneCountrySelection] = useState<{ restaurantId: string; code: string } | null>(null);
+  const countryCode = phoneCountrySelection?.restaurantId === restaurantId ? phoneCountrySelection.code : countryCodes[0].code;
+  const setCountryCode = useCallback((code: string) => setPhoneCountrySelection({ restaurantId, code }), [restaurantId]);
   const [deliveryAddress, setDeliveryAddress] = useState("");
   const entryAddressApplied = useRef<string | null>(null);
-  const entrySelection = useWebsiteOrderStore(state => state.selections[restaurantId]);
   useEffect(() => {
-    if (previewMode || !restaurantId || entryAddressApplied.current === restaurantId || !entrySelection?.address || orderType !== "delivery") return;
+    if (preparedMode || previewMode || !restaurantId || entryAddressApplied.current === restaurantId || !entrySelection?.address || orderType !== "delivery") return;
     entryAddressApplied.current = restaurantId;
     setDeliveryAddress(value => value || entrySelection.address || "");
     if (entrySelection.addressSelection) {
@@ -276,7 +276,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
       setDeliveryCity(entrySelection.addressSelection.city);
       setDeliveryLatLng(deliveryAddressCoordinates(entrySelection.addressSelection));
     }
-  }, [restaurantId, entrySelection, orderType, previewMode]);
+  }, [restaurantId, entrySelection, orderType, previewMode, preparedMode]);
   const [deliveryCity, setDeliveryCity] = useState("");
   const [deliveryFloor, setDeliveryFloor] = useState("");
   const [deliveryApt, setDeliveryApt] = useState("");
@@ -286,18 +286,41 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
   const [deliveryLatLng, setDeliveryLatLng] = useState<{ lat: number; lng: number } | null>(null);
   const [addressSelectionError, setAddressSelectionError] = useState(false);
   const [addressSelection, setAddressSelection] = useState<DeliveryAddressSuggestion | undefined>();
-  const addressInSummary = !!addressSelection && !isTour && !detailsEditing;
+  const addressInSummary = (!!addressSelection) && !detailsEditing;
+  const lastBuilding = useRef<{ address: string; city: string } | null>(null);
+  const addressEdited = useRef(false);
   const selectAddress = (suggestion: DeliveryAddressSuggestion) => {
+    const previous = lastBuilding.current ?? (deliveryAddress && deliveryCity ? { address: deliveryAddress, city: deliveryCity } : null);
+    if (previous && !samePostalBuilding(previous, suggestion)) {
+      setDeliveryFloor(""); setDeliveryApt(""); setDeliveryEntryCode(""); setDeliveryNotes("");
+    }
+    lastBuilding.current = suggestion;
+    addressEdited.current = true;
     setDeliveryAddress(suggestion.address);
     setDeliveryCity(suggestion.city);
     setDeliveryLatLng(deliveryAddressCoordinates(suggestion));
     setAddressSelection(suggestion);
+    if (!preparedMode && !previewMode && restaurantId) {
+      const store = useWebsiteOrderStore.getState();
+      store.select(restaurantId, { ...store.selections[restaurantId], orderType: 'delivery', address: suggestion.address, addressSelection: suggestion });
+    }
     setAddressSelectionError(false);
   };
+  const clearStoredAddress = () => {
+    if (preparedMode || previewMode) return;
+    const store = useWebsiteOrderStore.getState();
+    const saved = store.selections[restaurantId];
+    if (saved?.address || saved?.addressSelection) store.select(restaurantId, { ...saved, address: undefined, addressSelection: undefined });
+  };
   const editAddress = (value: string) => {
+    clearStoredAddress();
+    if (!addressEdited.current || addressSelection) lastBuilding.current = { address: deliveryAddress, city: deliveryCity };
+    addressEdited.current = true;
     setDeliveryAddress(value); setDeliveryLatLng(null); setAddressSelection(undefined); setAddressSelectionError(false);
   };
   const editCity = (value: string) => {
+    clearStoredAddress();
+    addressEdited.current = true;
     setDeliveryCity(value); setDeliveryLatLng(null); setAddressSelection(undefined); setAddressSelectionError(false);
   };
   const [deliveryCities, setDeliveryCities] = useState<string[]>([]);
@@ -337,14 +360,10 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
   const [orderDetailsOpen, setOrderDetailsOpen] = useState(false);
   const [fulfillmentOpen, setFulfillmentOpen] = useState(false);
 
-  // Scheduling state — pre-filled from URL params set by the Order Details modal.
-  // A tour has no scheduling to speak of: its delivery date IS the fulfillment
-  // date, so any scheduling intent left in the URL by an earlier ordinary cart is
-  // dropped rather than carried into a round it does not apply to.
-  const [requestedScheduling, setIsScheduled] = useState(isTour ? false : scheduledFromUrl);
-  const [scheduledFor, setScheduledFor] = useState<string | null>(isTour ? null : scheduledForFromUrl);
+  const [requestedScheduling, setIsScheduled] = useState(scheduledFromUrl);
+  const [scheduledFor, setScheduledFor] = useState<string | null>(scheduledForFromUrl);
   const [selectedSlot, setSelectedSlot] = useState<SchedulingTimeSlot | null>(
-    !isTour && slotStartFromUrl && slotEndFromUrl ? { start: slotStartFromUrl, end: slotEndFromUrl } : null
+    slotStartFromUrl && slotEndFromUrl ? { start: slotStartFromUrl, end: slotEndFromUrl } : null
   );
   const schedulingSelectionRef = useRef({ date: scheduledFor, slot: selectedSlot });
   schedulingSelectionRef.current = { date: scheduledFor, slot: selectedSlot };
@@ -355,27 +374,24 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
   const schedulingRequestKey = `${restaurantId}/${orderType}/${JSON.stringify(fulfillmentItems)}`;
   const deliveryRequestKey = JSON.stringify([restaurantId, orderType, deliveryAddress, deliveryCity, deliveryLatLng, addressSelection?.token, fulfillmentItems]);
   const deliveryResult = orderType === "delivery" && zoneResult?.key === deliveryRequestKey ? zoneResult.result : null;
-  const zoneCalendar = !isTour ? deliveryResult?.schedule : undefined;
+  const zoneCalendar = deliveryResult?.schedule;
   const zoneScheduled = !!zoneCalendar;
-  const zoneMode = zoneCalendar?.delivery_mode;
-  const schedulingConfig: SchedulingConfigResponse | null = zoneCalendar ? { enabled: true, slotsByDate: zoneCalendar.slots_by_date, slotDurationMinutes: 0, requirePrepayment: zoneCalendar.require_prepayment, leadTimeMinutes: zoneCalendar.lead_time_minutes, immediateAvailable: false } : generalSchedulingConfig;
+  const zoneMode = zoneCalendar ? deliveryModeForDate(zoneCalendar, scheduledFor) : undefined;
+  const submissionWindow = deliveryWindowForOrder(zoneCalendar, scheduledFor && selectedSlot ? {scheduledFor,selectedSlot} : null);
+  const schedulingConfig: SchedulingConfigResponse | null = zoneCalendar ? { enabled: true, slotsByDate: zoneCalendar.slots_by_date, slotDurationMinutes: 0, requirePrepayment: zoneCalendar.require_prepayment, leadTimeMinutes: zoneCalendar.lead_time_minutes, immediateAvailable: false } : schedulingResolvedKey === schedulingRequestKey ? generalSchedulingConfig : null;
   const isScheduled = zoneScheduled || (!!rules?.canChooseTime && requestedScheduling);
 
   const [schedulingError, setSchedulingError] = useState(false);
   const [batchError, setBatchError] = useState(false);
   const [calendarRetry, setCalendarRetry] = useState(0);
 
-  // The initial state above is computed on the first render, where the cart's
-  // tour is not readable yet (it lives in localStorage, behind `hydrated`). A
-  // tour that only becomes known once the cart hydrates must drop the scheduling
-  // the URL carried all the same: the round's day IS the fulfillment date.
   useEffect(() => {
     if (orderType === "delivery" && (!deliveryResult || zoneStatus !== "ok")) return;
-    if (zoneScheduled || (!isTour && (!restaurant || rules?.canChooseTime))) return;
+    if (zoneScheduled || (!restaurant || rules?.canChooseTime)) return;
     setIsScheduled(false);
     setScheduledFor(null);
     setSelectedSlot(null);
-  }, [isTour, restaurant, rules?.canChooseTime, zoneScheduled, orderType, deliveryResult, zoneStatus]);
+  }, [restaurant, rules?.canChooseTime, zoneScheduled, orderType, deliveryResult, zoneStatus]);
 
   // Batch fulfillment state
   const [batchConfig, setBatchConfig] = useState<BatchFulfillmentConfigResponse | null>(null);
@@ -391,14 +407,23 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
   const [enrollmentError, setEnrollmentError] = useState("");
   const [cardSaveUnavailable, setCardSaveUnavailable] = useState(false);
   const cardCaptureRef = useRef<VerifoneCardCaptureHandle>(null);
-  const encryptedCardRef = useRef<EncryptedCardPayment | null>(null);
+  const orderSubmission = useRef(false);
+  const walletSubmission = useRef<{ wallet: VerifoneWallet; payload: object; amount: number } | null>(null);
+  const walletActive = useRef(false);
+  const walletResult = useRef<{ order: import("@/lib/types").OrderResponse; completed: boolean } | null>(null);
+  const [walletBusy, setWalletBusy] = useState(false);
+  const [walletError, setWalletError] = useState("");
   const [cashEligibilityError, setCashEligibilityError] = useState("");
+  const [cashGuaranteeAccepted, setCashGuaranteeAccepted] = useState(false);
   const [cashEligibilityAttempt, setCashEligibilityAttempt] = useState(0);
 
+  const guestAccount = useGuestAccount((s) => s.account);
+  const customerSessionStatus = useGuestAccount((s) => s.status);
+
   // Computed values
-  const cartMatchesRestaurant = cartRestaurantId === String(restaurant?.id ?? restaurantId);
+  const cartMatchesRestaurant = preparedMode || cartRestaurantId === String(restaurant?.id ?? restaurantId);
   const displayLines = previewMode ? sampleLines : hydrated && cartMatchesRestaurant ? lines : [];
-  const displayTotal = previewMode ? sampleLines.reduce((sum, line) => sum + lineTotal(line), 0) : displayLines.length ? total() : 0;
+  const displayTotal = preparedMode ? (prepared.data?.total ?? 0) - (prepared.data?.delivery_fee ?? 0) + (prepared.data?.discount_amount ?? 0) : previewMode ? sampleLines.reduce((sum, line) => sum + lineTotal(line), 0) : displayLines.length ? total() : 0;
   // Any by-weight line means the final charge depends on the actual weighed
   // portion; we surface a hold/estimate acknowledgment near the order total.
   const hasByWeightLines = displayLines.some((line) => isByWeight(line.item));
@@ -406,12 +431,6 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
 
   // Fresh availability — re-checked at checkout so an item that sold out since being
   // added to the cart is caught before the customer pays, not only by the server guard.
-  const { data: freshMenu, refetch: refetchAvailability } = useQuery({
-    queryKey: ["checkout-availability", restaurantId],
-    queryFn: () => fetchMenu(restaurantId),
-    enabled: !!restaurantId,
-    staleTime: 0,
-  });
   const availabilityMap = useMemo(() => {
     const map = new Map<string, ItemAvailability>();
     for (const item of freshMenu?.items ?? []) {
@@ -423,9 +442,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
     }
     return map;
   }, [freshMenu]);
-  // A tour is fulfilled on its own future day, exactly like a scheduled order: it
-  // is not gated on today's opening hours or today's sold-out state.
-  const futureFulfillment = isTour || isScheduled;
+  const futureFulfillment = preparedMode || isScheduled;
   // "Disponible maintenant" — the immediate-sale channel. The cart is immediate
   // when every line is an immediate-sale item in its current window (surplus once
   // the cutoff has passed, standalone always). Such a cart is fulfilled same-day
@@ -433,8 +450,8 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
   const batchClosed =
     !!restaurant?.batchFulfillmentEnabled && !!batchConfig?.enabled && !batchConfig.orderingOpen;
   const legacyImmediateCart =
-    hydrated && lines.length > 0 && lines.every((l) => isImmediateItem(l.item, batchClosed));
-  const requiresCalendar = requiresPreorderCalendar(restaurant, orderType, isTour);
+    hydrated && lines.length > 0 && lines.every((l) => isImmediateItem(freshMenu?.items.find(item=>item.id===l.item.id)??l.item, batchClosed));
+  const requiresCalendar = !preparedMode && requiresPreorderCalendar(restaurant, orderType);
   const cartIsImmediate = !zoneScheduled && !requiresCalendar && (batchConfig?.immediateAvailable === true || legacyImmediateCart);
   // Scheduled and batch-fulfillment orders target a future date, so today's sold-out
   // state isn't the right gate — mirror the mutation, which skips the real-time check
@@ -444,149 +461,100 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
     (!futureFulfillment && !restaurant?.batchFulfillmentEnabled) || cartIsImmediate;
   const lineAvailability = useMemo(() => {
     const map = new Map<string, LineAvailability>();
-    if (previewMode || !hydrated || !availabilityCheckEnabled) return map;
+    if (preparedMode || previewMode || !hydrated || !availabilityCheckEnabled) return map;
     for (const line of lines) {
       map.set(line.id, computeLineAvailability(line, availabilityMap));
     }
     return map;
-  }, [hydrated, lines, availabilityMap, availabilityCheckEnabled, previewMode]);
+  }, [hydrated, lines, availabilityMap, availabilityCheckEnabled, previewMode, preparedMode]);
   const hasBlockedLines = useMemo(
     () => Array.from(lineAvailability.values()).some((s) => s.status !== "ok"),
     [lineAvailability]
   );
 
-  // The tour this cart was built from. A tour is no longer part of `/public/menu`
-  // (freshMenu above never carries one now); it is served only through its own
-  // slug endpoint, so it is re-resolved here by the slug the cart carries. The
-  // endpoint answers with the open tour, or a `reason` once it has closed —
-  // stating "the round is over" beats letting the server answer with a 422.
-  const { data: tourResult } = useQuery({
-    queryKey: ["checkout-tour", restaurantId, cartTourSlug],
-    queryFn: () => fetchTour(restaurantId, cartTourSlug!),
-    enabled: isTour && !!cartTourSlug,
-    staleTime: 0,
-  });
-  const tour = tourResult && "tour" in tourResult ? tourResult.tour : undefined;
-  // Only a settled query answers the question, so the checkout is never blocked
-  // while it loads: `tourResult` is set only once the fetch resolves. A `reason`
-  // (tour_closed / tour_not_found) or a missing tour then means the round shut
-  // while the form was being filled in.
-  const tourExpired = isTour && !!tourResult && !tour;
-  // A tour can demand payment up front. When it does there is nothing to
-  // arbitrate: the round is bought before it leaves, so the trusted-customer cash
-  // option is not offered.
-  const tourRequiresPrepayment = isTour && !!tour?.requirePrepayment;
-  const configuredCheckoutPrepayment = zoneCalendar ? zoneCalendar.require_prepayment : isTour
-    ? tourRequiresPrepayment
-    : !cartIsImmediate && restaurant?.batchFulfillmentEnabled && batchConfig?.enabled
+  const configuredCheckoutPrepayment = zoneCalendar ? zoneCalendar.require_prepayment : (!cartIsImmediate && restaurant?.batchFulfillmentEnabled && batchConfig?.enabled
       ? batchConfig.requirePrepayment
       : isScheduled
         ? restaurant?.schedulingRequirePrepayment ?? false
-        : modeRequiresPrepayment;
-  const checkoutRequiresPrepayment = onlinePaymentOnly || configuredCheckoutPrepayment;
-  const cashAllowedByPolicy =
-    (!isTour || !!tour) &&
+        : modeRequiresPrepayment);
+  const checkoutRequiresPrepayment = preparedMode || onlinePaymentOnly || configuredCheckoutPrepayment;
+  const cashAllowedByPolicy = (!preparedMode) &&
+    (!restaurant?.cashCardGuaranteeRequired || restaurant.cashCardGuaranteeSupported === true) &&
     cashPolicyAllows({
       orderType,
       onlinePaymentOnly,
-      tourRequiresPrepayment,
+      cashPaymentPolicy: restaurant?.cashPaymentPolicy,
     });
-  const paymentDecision = resolveCheckoutPayment(checkoutRequiresPrepayment, paymentChoice);
+  const paymentDecision = resolveCheckoutPayment(checkoutRequiresPrepayment, paymentChoice, restaurant?.cashCardGuaranteeRequired === true);
 
-  // A method selected while another fulfillment policy was active must never
-  // leak into the new one. Cash remains a verified trusted-customer exception
-  // to ordinary prepayment, while online-only and prepaid tours exclude it.
   useEffect(() => {
     if (!cashAllowedByPolicy && paymentChoice === "cash") {
       setPaymentChoice("card");
     }
   }, [cashAllowedByPolicy, paymentChoice]);
 
-  /**
-   * The round closed while the customer was filling the form.
-   *
-   * Stating it is not enough: the button is disabled, the cart holds items from a
-   * carte nothing will accept any more, and every path forward from this page is
-   * shut. Only the menu page empties an expired tour cart, so a customer who
-   * never navigates back sits on a dead checkout with no way out. Hand them the
-   * exit here, in the one place they are actually standing.
-   */
-  const tourExpiredNotice = tourExpired ? (
-    <div className="flex flex-wrap items-center gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3">
-      <p className="flex-1 text-sm text-red-600 text-start">{t("tourOrderClosed")}</p>
-      <button
-        type="button"
-        onClick={() => {
-          clear();
-          router.push(`/r/${restaurantId}`);
-        }}
-        className="text-sm font-semibold text-red-700 underline whitespace-nowrap hover:opacity-80"
-      >
-        {t("tourEmptyCart")}
-      </button>
-    </div>
-  ) : null;
-
-  // The fixed day of the round, worded exactly as the menu-page banner words it.
-  // The customer chooses none of this: they read it.
-  const tourDayLine = tour ? (
-    <p className="mt-2 text-sm text-[var(--text-muted)] text-start">
-      {t("tourDeliveryOn").replace("{date}", formatDateLabel(tour.deliveryDate, locale, { lowerRelative: true }))}
-      {tour.deliveryStart && tour.deliveryEnd ? `, ${tour.deliveryStart} - ${tour.deliveryEnd}` : ""}
-    </p>
-  ) : null;
-
-  // Minimum order check for delivery. Suppressed once the order is placed: on
-  // success we clear() the cart, which zeroes displayTotal and would otherwise
-  // flash the "below minimum" banner for a frame before the redirect completes.
-  // On a tour the minimum is the tour's own; otherwise the per-zone minimum
-  // (resolved from the delivery address) overrides the restaurant's global
-  // minimum, and the global applies when the zone leaves it unset.
   const globalMinimumOrderDelivery = restaurant?.minimumOrderDelivery ?? 0;
-  const minimumOrderDelivery = (isTour ? tour?.minOrder : null) ?? zoneMinOrder ?? globalMinimumOrderDelivery;
-  const isBelowMinimum = !orderPlaced && orderType === "delivery" && minimumOrderDelivery > 0 && displayTotal < minimumOrderDelivery;
+  const minimumOrderDelivery = zoneMinOrder ?? globalMinimumOrderDelivery;
+  const isBelowMinimum = !preparedMode && !orderPlaced && orderType === "delivery" && minimumOrderDelivery > 0 && displayTotal < minimumOrderDelivery;
 
-  // Delivery fee applies only to deliverable delivery orders. The grand total
-  // (what the customer pays) is the item total plus the fee; the server
-  // independently resolves and charges the same fee, so this is display-only.
-  //
-  // On a tour the fee is the tour's flat fee, not any zone's. `TourInfo.deliveryFee`
-  // is always a number (api.ts maps `delivery_fee ?? 0`), so the only thing the
-  // fallback covers is the tour not being resolved yet — and in that state the
-  // fee is not quoted anyway: either the menu is still loading, or the tour has
-  // expired and the checkout is blocked.
-  const resolvedDeliveryFee = isTour ? tour?.deliveryFee ?? 0 : deliveryFee;
-  const appliedDeliveryFee = orderType === "delivery" && zoneStatus === "ok" ? resolvedDeliveryFee : 0;
-  const grandTotal = displayTotal + appliedDeliveryFee;
+  const eventConfig = prepared.data?.event_config;
+  const [eventHoldAccepted,setEventHoldAccepted]=useState(false);
+  const [eventAnswers,setEventAnswers] = useState({name:"",guests:0,event_date:"",event_time:"",venue:"",contact:"",notes:""});
+  const eventSeed = useRef("");
+  useEffect(()=>{const scope=JSON.stringify([restaurantId,preparedOrderId,preparedToken,eventConfig?.revision??0]);if(eventConfig&&eventSeed.current!==scope){setEventAnswers({name:eventConfig.name,guests:eventConfig.guests,event_date:eventConfig.event_date,event_time:eventConfig.event_time,venue:eventConfig.venue,contact:eventConfig.contact,notes:eventConfig.notes});eventSeed.current=scope;}},[eventConfig,restaurantId,preparedOrderId,preparedToken]);
+  const preparedDetails = {
+    ...(eventConfig?{event:eventAnswers}:{}),
+    name: [customerFirstName, customerName].map(value => value.trim()).filter(Boolean).join(" "),
+    phone: normalizeCustomerPhone(customerPhone, countryCode) ?? '', email: customerEmail.trim(), locale,
+    address: deliveryAddress, city: deliveryCity, floor: deliveryFloor, apartment: deliveryApt,
+    entry_code: deliveryEntryCode, notes: orderType === "delivery" ? deliveryNotes : pickupNotes,
+    custom_fields: customFieldValues,
+  };
+  const preparedQuote = prepared.quoteFor(preparedDetails);
+  const preparedDeliveryPending = preparedMode && orderType === "delivery" && !prepared.data?.started && !preparedQuote;
+  const preparedDiscount = preparedQuote?.discount_amount ?? prepared.data?.discount_amount ?? 0;
+  const resolvedDeliveryFee = deliveryFee;
+  const appliedDeliveryFee = preparedMode ? preparedQuote?.delivery_fee ?? (prepared.data?.started ? prepared.data.delivery_fee ?? 0 : 0) : orderType === "delivery" && zoneStatus === "ok" ? resolvedDeliveryFee : 0;
+  const grandTotalBeforeLoyalty = preparedMode ? preparedQuote?.total ?? (prepared.data?.started || orderType !== "delivery" ? prepared.data?.total ?? 0 : displayTotal - preparedDiscount) : displayTotal + appliedDeliveryFee;
+  const loyalty = useLoyaltyCheckout({restaurant:Number(restaurant?.id??restaurantId),account:customerSessionStatus==="authenticated"?guestAccount?.id:undefined,
+    enabled:hydrated&&!needsServiceChoice&&!preparedMode&&!previewMode&&cartMatchesRestaurant&&!searchParams.has("preview")&&typeof window!=="undefined"&&window.self===window.top,
+    compatible:!preparedMode&&!previewMode&&orderType!=="dine_in"&&!tableId&&!sessionId&&!hasByWeightLines&&!displayLines.some(line=>!!line.comboId)&&paymentChoice==="card"&&selectedPaymentMethodId===null&&!saveCard,
+    currency,lines:displayLines,fee:appliedDeliveryFee,onRecovered:recoverLoyaltyOrder});
+  const grandTotal=grandTotalBeforeLoyalty-loyalty.discountMinor/100;
+  function recoverLoyaltyOrder(data:import("@/lib/types").OrderResponse,requestId?:string) {
+    rememberOrderPage(restaurantId,String(data.orderId),pageSlug);setOrderPlaced(true);
+    const query=new URLSearchParams({restaurantId});if(requestId)query.set("loyaltyRequestId",requestId);if(data.receiptToken)query.set("t",data.receiptToken);if(pageSlug)query.set("pageSlug",pageSlug);
+    router.push(`/order/confirmation/${data.orderId}?${query}`);
+  }
 
-  // Why the address was refused. A tour check answers with its OWN reasons and
-  // never with the ordinary ones, so both sets have to be handled here.
-  // `*_unresolved` means "we could not locate this address" — a request for a
-  // finer one, not a refusal — on both paths.
+  const eventDueNow = !eventConfig ? grandTotal : (eventConfig.payment_mode === "none" || eventConfig.payment_mode === "hold" || prepared.data?.hold_required) ? 0 : eventConfig.payment_mode === "full" ? grandTotal : eventConfig.deposit_type === "percent" ? Math.round(grandTotal*100*eventConfig.deposit_value/100)/100 : eventConfig.deposit_value;
+  const eventHoldNow=!!eventConfig&&(eventConfig.payment_mode==='hold'||prepared.data?.hold_required===true);
+  const eventHasHold=eventConfig?.payment_mode==='hold'||eventConfig?.payment_mode==='deposit_hold';
+  const eventRemaining=Math.max(0,grandTotal-(prepared.data?.collected_amount??0));
+  const eventHoldBase=eventHoldNow?eventRemaining:Math.max(0,grandTotal-eventDueNow);
+  const eventHoldMinor=eventHasHold?Math.round((eventConfig?.hold_type==='fixed'?(eventConfig.hold_value??0):eventHoldBase*(eventConfig?.hold_value??100)/100)*100):0;
+  useEffect(()=>{setEventHoldAccepted(false);},[restaurantId,preparedOrderId,eventHoldMinor,eventConfig?.revision]);
+  const eventInvalid = !!eventConfig && (eventConfig.require_guests && !eventAnswers.guests || eventConfig.require_date && !eventAnswers.event_date || eventConfig.require_time && !eventAnswers.event_time);
+  const requiresCashGuarantee = !preparedMode && paymentChoice === "cash" && restaurant?.cashCardGuaranteeRequired === true;
+  const cashGuaranteeUnavailable = requiresCashGuarantee && (hasByWeightLines || (isScheduled && !!scheduledFor && Date.parse(scheduledFor) > Date.now() + 6 * 24 * 60 * 60 * 1000));
+  useEffect(() => { setCashGuaranteeAccepted(false); }, [restaurantId, grandTotal, paymentChoice]);
+  const requiresWeightHold = !preparedMode && hasByWeightLines && paymentDecision.paymentRequired && !requiresCashGuarantee;
+  const weightHoldMinor = requiresWeightHold ? weightHoldPreview(displayLines, grandTotal, restaurant?.weightHoldBufferPercent) : null;
+  const weightHoldUnavailable = requiresWeightHold && weightHoldMinor === null;
+
   const zoneBlockedMessage = (() => {
     switch (zoneReason) {
+      case "availability_unavailable":
+        return websiteCopy.failure;
       case "address_unresolved":
-      case "tour_address_unresolved":
         return t("deliveryRefineAddress");
-      case "tour_address_outside_zone":
-        return t("tourAddressOutside");
-      case "tour_closed":
-        return t("tourOrderClosed");
-      case "tour_not_found":
-        return t("tourUnavailable");
       default:
-        return isTour ? t("tourAddressOutside") : t("deliveryOutsideZone");
+        return t("deliveryOutsideZone");
     }
   })();
 
-  // Delivery fee / zone feedback shown right after the city field (both the
-  // builder and legacy forms) so the customer sees the fee before filling in
-  // the rest of the address — not buried at the bottom of the form. Before a
-  // city is chosen, a generic heads-up explains the fee can vary by city (only
-  // when the restaurant uses a city list, i.e. fees can actually differ). A tour
-  // has one flat fee, so that heads-up would be a lie: it is skipped.
-  const deliveryFeeNotice = orderType !== "delivery" ? null : !deliveryCity.trim() ? (
-    deliveryCities.length > 0 && !isTour ? (
+  const deliveryFeeNotice = preparedMode ? (preparedDeliveryPending ? <p className="commerce-muted text-sm">{t("preparedCheckoutFeePending")}</p> : null) : orderType !== "delivery" ? null : !deliveryCity.trim() ? (
+    (deliveryCities.length > 0) ? (
       <p className="text-xs text-[var(--text-muted)]">
         {t("deliveryFeeVariesHint")}
       </p>
@@ -611,8 +579,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
   // one expression so a blocker can never outlive the UI that would clear it:
   // dine-in skips straight to confirm and shows no picker, so blocking it on a
   // missing slot would disable its pay button with no way to fix it.
-  const slotSelectable =
-    !isTour &&
+  const slotSelectable = (!preparedMode) &&
     (orderType === "pickup" || orderType === "delivery") &&
     (zoneScheduled || (!!restaurant?.schedulingEnabled &&
     !restaurant?.batchFulfillmentEnabled));
@@ -647,17 +614,13 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
   // slotMissing joins the blockers: without it the customer can reach "pay" on
   // a cart the server will refuse, which is the whole bug this fixes.
   const calendarUnavailable = !zoneScheduled && requiresCalendar && (restaurant?.batchFulfillmentEnabled ? !batchConfig?.enabled : !schedulingConfig?.enabled);
-  const checkoutOrderingAvailable = !restaurant || isTour || orderType === "dine_in" || websiteOrderingAvailable(restaurant);
+  const checkoutOrderingAvailable = (preparedMode || !restaurant) || orderType === "dine_in" || websiteOrderingAvailable(restaurant);
   useEffect(() => {
     if (!checkoutOrderingAvailable) { setFulfillmentOpen(false); setOrderDetailsOpen(false); }
   }, [checkoutOrderingAvailable]);
-  const checkoutBlocked = !checkoutOrderingAvailable || (!previewMode && orderType === "delivery" && (zoneStatus !== "ok" || !deliveryResult)) || slotCalendarBlocked || calendarUnavailable || !cartMatchesRestaurant || displayLines.length === 0 || hasBlockedLines || isBelowMinimum || tourExpired || slotMissing;
+  const checkoutBlocked = preparedMode ? !prepared.data || !!prepared.data.paid || prepared.unavailable || !displayLines.length : (needsServiceChoice || waitingForOrderPage || !checkoutOrderingAvailable || (!previewMode && orderType === "delivery" && (zoneStatus !== "ok" || !deliveryResult)) || slotCalendarBlocked || calendarUnavailable || !cartMatchesRestaurant || displayLines.length === 0 || hasBlockedLines || isBelowMinimum) || slotMissing;
 
-  // Normalize phone number with country code
-  const normalizePhone = (phone: string) => {
-    if (!phone.trim()) return "";
-    return phone.startsWith("+") ? phone : `${countryCode}${phone.replace(/^0/, "")}`;
-  };
+  const normalizePhone = (phone: string) => normalizeCustomerPhone(phone, countryCode) ?? '';
   const currentPhoneRef = useRef("");
   currentPhoneRef.current = normalizePhone(customerPhone);
   // Bind a successful trusted-customer lookup to the exact normalized phone.
@@ -711,11 +674,15 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
 
   // If guest is already verified via the auth store, pre-fill phone and skip OTP
   useEffect(() => {
-    if (previewMode || orderType === "dine_in") return;
+    if (preparedMode || previewMode || orderType === "dine_in") return;
     if (guestIsVerified && guestPhone) {
-      setCustomerPhone(guestPhone.replace(/^\+972/, ""));
+      if (!customerPhone) {
+        const restored = customerPhoneParts(guestPhone, countryCode);
+        if (restored) setCountryCode(restored.callingCode);
+        setCustomerPhone(value => value || restored?.nationalNumber || guestPhone);
+      }
       // Check trusted status for returning verified guests
-      if (cashAllowedByPolicy) {
+      if (cashAllowedByPolicy && restaurant?.cashPaymentPolicy !== "all") {
         checkTrustedCustomer(restaurantId, guestPhone, orderType, guestProof || undefined)
           .then((trusted) => {
             setTrustedCustomerPhone(trusted ? guestPhone : null);
@@ -725,18 +692,16 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
       }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [guestIsVerified, guestPhone, guestProof]);
+  }, [guestIsVerified, guestPhone, guestProof, preparedMode]);
 
   // Prefill the form from a signed-in customer account. Optional — never
   // blocks anonymous checkout. Doesn't overwrite anything the guest already typed.
-  const guestAccount = useGuestAccount((s) => s.account);
-  const customerSessionStatus = useGuestAccount((s) => s.status);
   useEffect(() => {
     if (customerSessionStatus !== "anonymous") {
       setEmailEnrollment(false); setEnrollmentPassword(""); setEnrollmentError("");
     }
   }, [customerSessionStatus]);
-  const checkoutProfile = useCustomerCheckoutProfile(restaurantId, !previewMode);
+  const checkoutProfile = useCustomerCheckoutProfile(restaurantId, !previewMode && !preparedMode);
   const queryClient = useQueryClient();
   const [rememberDetails, setRememberDetails] = useState(false);
   const [accountEnrollmentCompleted, setAccountEnrollmentCompleted] = useState(false);
@@ -746,7 +711,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
   const savedPaymentMethodsQuery = useQuery({
     queryKey: ["saved-payment-methods", restaurantId, guestAccount?.id],
     queryFn: () => fetchSavedPaymentMethods(restaurantId),
-    enabled: !previewMode && customerSessionStatus === "authenticated" && !!restaurantId,
+    enabled: !preparedMode && !previewMode && customerSessionStatus === "authenticated" && !!restaurantId,
     staleTime: 30_000,
   });
   const revokeSavedMethodMutation = useMutation({
@@ -757,8 +722,6 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
     },
   });
   const savedCardCapability = savedPaymentMethodsQuery.data?.enabled === true;
-  const directCardCapability = savedPaymentMethodsQuery.data?.direct_card_enabled === true && currency === "ILS" && !lines.some((line) => isByWeight(line.item));
-  const hostedSignupCapability = savedPaymentMethodsQuery.data?.hosted_signup_enabled === true;
   const savedPaymentMethods = useMemo(
     () => savedPaymentMethodsQuery.data?.methods ?? [],
     [savedPaymentMethodsQuery.data?.methods],
@@ -785,30 +748,41 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
   useEffect(() => {
     if (selectedPaymentMethodId !== null) setSaveCard(false);
   }, [selectedPaymentMethodId]);
-  const customerDataLoading = !previewMode && (customerSessionStatus === "loading" || (customerSessionStatus === "authenticated" && (checkoutProfile.isFetching || savedPaymentMethodsQuery.isPending)));
-  const enrollmentCapabilities = useQuery({
+  const customerDataLoading = !preparedMode && !previewMode && (customerSessionStatus === "loading" || (customerSessionStatus === "authenticated" && (checkoutProfile.isFetching || savedPaymentMethodsQuery.isPending)));
+  const paymentCapabilities = useQuery({
     queryKey: ["checkout-payment-capabilities", restaurantId], queryFn: () => fetchPaymentCapabilities(restaurantId),
-    enabled: !previewMode && customerSessionStatus === "anonymous" && emailEnrollment && !!restaurantId,
-    staleTime: 30_000, retry: false,
+    enabled: !preparedMode && !previewMode && !reviewCart && orderType !== "dine_in" && !!restaurantId,
+    staleTime: 0, refetchOnWindowFocus: true, retry: false,
   });
+  const usesNewCardFlow = !!restaurantId && !preparedMode && !previewMode && orderType !== "dine_in" &&
+    !reviewCart && !tableId && !sessionId && !loyalty.selected && paymentChoice === "card" && paymentDecision.paymentMethod === "pay_now" &&
+    selectedPaymentMethodId === null && currency === "ILS" && !hasByWeightLines && grandTotal > 0;
+  const verifoneFlow = paymentCapabilities.data?.verifone_card_flow;
+  const showDirectCard = usesNewCardFlow && verifoneFlow === "integrated" && paymentCapabilities.data?.direct_card_enabled === true;
+  const cardSavingUsesVerifonePage = !showDirectCard && (customerSessionStatus === "authenticated"
+    ? savedPaymentMethodsQuery.data?.hosted_signup_enabled === true
+    : paymentCapabilities.data?.hosted_signup_enabled === true);
+  const cardFlowUnavailable = usesNewCardFlow &&
+    (paymentCapabilities.isError || (verifoneFlow === "integrated" && !showDirectCard));
+  const cardFlowPending = cardFlowUnavailable || (usesNewCardFlow && !!verifoneFlow && paymentCapabilities.isFetching);
+  const walletCapabilities = !preparedMode && !previewMode && !reviewCart && !tableId && !sessionId && !loyalty.selected &&
+    paymentDecision.paymentMethod === "pay_now" && !saveCard && !emailEnrollment && currency === "ILS" && !hasByWeightLines && grandTotal > 0
+    ? paymentCapabilities.data?.wallets : undefined;
 
   // Only the active checkout redirects an empty cart. A checkout preserved
   // behind an intercepted cart must let the guest review its empty state.
   useEffect(() => {
-    if (previewMode || reviewCart || pathname !== "/order/checkout") return;
+    if (preparedMode || previewMode || reviewCart || pathname !== "/order/checkout") return;
     if (hydrated && lines.length === 0 && !orderPlaced) {
       router.push(`/r/${restaurantId}`);
     }
-  }, [hydrated, lines.length, restaurantId, router, orderPlaced, previewMode, reviewCart, pathname]);
+  }, [hydrated, lines.length, restaurantId, router, orderPlaced, previewMode, reviewCart, pathname, preparedMode]);
 
-  // Fetch scheduling config when schedule toggle is enabled. Never on a tour:
-  // the day is the tour's and there is nothing to pick.
   useEffect(() => {
-    if (zoneScheduled || isTour || orderType === "dine_in" || !restaurantId || !restaurant?.schedulingEnabled || restaurant.batchFulfillmentEnabled) return;
+    if ((preparedMode || zoneScheduled) || orderType === "dine_in" || !restaurantId || !restaurant?.schedulingEnabled || restaurant.batchFulfillmentEnabled) return;
     let current = true;
     setSchedulingLoading(true);
     setSchedulingError(false);
-    setSchedulingConfig(null);
     fetchSchedulingConfig(restaurantId, "", "", orderType, fulfillmentItems)
       .then((config) => {
         if (!current) return;
@@ -816,6 +790,8 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
         setSchedulingConfig(config);
         setSchedulingResolvedKey(schedulingRequestKey);
         const selection = schedulingSelectionRef.current;
+        // The customer can still be choosing a time for a day they just picked.
+        if (config.enabled && selection.date && !selection.slot && config.slotsByDate[selection.date]?.length) return;
         if (restaurant.preordersOnly || !config.immediateAvailable || (selection.date && selection.slot)) {
           setIsScheduled(true);
           const previous = selection.date && selection.slot ? { scheduledFor: selection.date, selectedSlot: selection.slot } : null;
@@ -828,10 +804,14 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
           }
         }
       })
-      .catch(() => { if (current) setSchedulingError(true); })
+      .catch(() => {
+        if (!current) return;
+        setSchedulingConfig(null);
+        setSchedulingError(true);
+      })
       .finally(() => { if (current) setSchedulingLoading(false); });
     return () => { current = false; };
-  }, [isTour, restaurantId, restaurant, orderType, fulfillmentItems, freshMenu, calendarRetry, schedulingRequestKey, zoneScheduled]);
+  }, [restaurantId, restaurant, orderType, fulfillmentItems, freshMenu, calendarRetry, schedulingRequestKey, zoneScheduled, preparedMode]);
 
   // Time and catalog edits can retire a slot even when the cart stays unchanged.
   useEffect(() => {
@@ -844,7 +824,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
 
   // Fetch batch fulfillment config when the restaurant uses batch mode
   useEffect(() => {
-    if (isTour || orderType === "dine_in" || !restaurant?.batchFulfillmentEnabled || !restaurantId) return;
+    if (preparedMode || orderType === "dine_in" || !restaurant?.batchFulfillmentEnabled || !restaurantId) return;
     let current = true;
     setBatchConfig(null);
     setBatchError(false);
@@ -852,12 +832,12 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
       .then(config => { if (current) { setBatchConfig(config); setBatchError(!config.enabled); } })
       .catch(() => { if (current) setBatchError(true); });
     return () => { current = false; };
-  }, [isTour, restaurant?.batchFulfillmentEnabled, restaurantId, orderType, fulfillmentItems, calendarRetry]);
+  }, [restaurant?.batchFulfillmentEnabled, restaurantId, orderType, fulfillmentItems, calendarRetry, preparedMode]);
 
-  // Delivery zone check: fires after address is entered/geocoded, debounced 500ms.
-  // Only runs for delivery orders. On network error, falls back to idle so the
-  // server guard (not the UI) rejects truly out-of-zone orders.
+  // Check the current delivery address and cart before allowing checkout.
+  // Keep a failed check distinct from an address outside the delivery area.
   useEffect(() => {
+    if (preparedMode) return;
     if (orderType !== 'delivery') { setZoneStatus('idle'); setDeliveryFee(0); setZoneMinOrder(null); return; }
     if (autocompleteEnabled && !addressSelection) { setZoneStatus('idle'); setDeliveryFee(0); setZoneMinOrder(null); return; }
     const hasCoord = !!deliveryLatLng;
@@ -874,10 +854,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
           lng: deliveryLatLng?.lng,
           address: deliveryAddress || undefined,
           city: deliveryCity || undefined,
-          // On a tour, the address is checked against THAT tour's zone alone:
-          // the whole point of the round is that this city is out of range on
-          // the ordinary site.
-          tourId,
+
           items: fulfillmentItems,
         });
         // Ignore a stale response if the address changed while this was in flight.
@@ -886,7 +863,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
         if (r.deliverable) {
           if (r.schedule) {
             const previous=schedulingSelectionRef.current;
-            const next=resolveSchedulingSelection(r.schedule.slots_by_date,r.schedule.delivery_mode === "customer" && previous.date && previous.slot ? {scheduledFor:previous.date,selectedSlot:previous.slot} : null);
+            const next=resolveDeliverySelection(r.schedule, previous.date && previous.slot ? {scheduledFor:previous.date,selectedSlot:previous.slot} : null);
             setIsScheduled(true);setScheduledFor(next?.scheduledFor??null);setSelectedSlot(next?.selectedSlot??null);
           }
           setZoneStatus('ok');
@@ -901,7 +878,6 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
           setZoneMinOrder(null);
         }
       } catch {
-        // Network/API error: do not hard-block — server guard still rejects out-of-zone orders.
         if (cancelled) return;
         setZoneStatus('blocked');
         setZoneReason('availability_unavailable');
@@ -910,18 +886,16 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
       }
     }, 500);
     return () => { cancelled = true; clearTimeout(handle); };
-  }, [orderType, deliveryLatLng, deliveryAddress, deliveryCity, restaurantId, tourId, autocompleteEnabled, addressSelection, fulfillmentItems, deliveryRequestKey, calendarRetry]);
+  }, [orderType, deliveryLatLng, deliveryAddress, deliveryCity, restaurantId, autocompleteEnabled, addressSelection, fulfillmentItems, deliveryRequestKey, calendarRetry, preparedMode]);
 
-  // Fetch delivery cities when order type is delivery. On a tour, only the
-  // tour's own cities are deliverable.
   useEffect(() => {
     if (orderType !== 'delivery' || !restaurantId) return;
     let active = true;
-    fetchDeliveryCities(restaurantId, tourId)
+    fetchDeliveryCities(restaurantId)
       .then((c) => { if (active) setDeliveryCities(c); })
       .catch(() => {});
     return () => { active = false; };
-  }, [orderType, restaurantId, tourId]);
+  }, [orderType, restaurantId]);
 
   // Send OTP mutation
   const localizedOtpError = (error: unknown, fallback: "send" | "verify") => {
@@ -940,6 +914,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
     mutationFn: async () => {
       if (previewMode) throw new Error("Preview is read-only");
       const phone = normalizePhone(customerPhone);
+      if (!phone) { setPhoneError(true); throw new Error(t("invalidCustomerPhone")); }
       return { ...await sendOTP(phone, Number(restaurantId)), phone };
     },
     onSuccess: (data) => {
@@ -985,11 +960,29 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
     },
   });
 
+  const addressRevision = useRef(0);
+  useEffect(() => { ++addressRevision.current; return () => { ++addressRevision.current; }; }, [restaurantId, deliveryAddress, deliveryCity, addressSelection, orderType]);
+  const submittedAddress = useRef<{ revision: number; selection?: DeliveryAddressSuggestion } | null>(null);
   // Create order mutation
   const createOrderMutation = useMutation({
+    gcTime:0,
     retry: false,
     mutationFn: async () => {
-      if (!cartMatchesRestaurant || previewMode || lines.length === 0) throw new Error(t("emptyCart"));
+      submittedAddress.current = { revision: addressRevision.current, selection: addressSelection };
+      const wallet = walletSubmission.current;
+      walletSubmission.current = null;
+      if (preparedMode || !cartMatchesRestaurant || previewMode || lines.length === 0) throw new Error(t("emptyCart"));
+      if (usesNewCardFlow && !wallet) {
+        const current = await paymentCapabilities.refetch();
+        if (current.isError || !current.data || (current.data.verifone_card_flow === "integrated" && !current.data.direct_card_enabled)) {
+          throw new Error(t("paymentServiceUnavailable"));
+        }
+        if (current.data.verifone_card_flow !== verifoneFlow) throw new Error(t("cardPaymentFlowChanged"));
+        if (saveCard && showDirectCard && !current.data.direct_card_save_enabled) {
+          setCardSaveUnavailable(true);
+          throw new Error(t("checkoutSaveCardUnavailable"));
+        }
+      }
       // Re-fetch restaurant to get fresh rush mode / opening hours state
       const freshRestaurant = restaurantId
         ? await fetchRestaurant(restaurantId)
@@ -999,14 +992,18 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
         // Update local state so the UI reflects fresh data
         setRestaurant(freshRestaurant);
 
+        if (requiresWeightHold) {
+          const freshHold = weightHoldPreview(displayLines, grandTotal, freshRestaurant.weightHoldBufferPercent);
+          if (freshHold === null) throw new Error("weight_hold_unavailable");
+          if (freshHold !== weightHoldMinor) throw new Error("weight_hold_changed");
+        }
+
         if (!hasOrderingTestAccess(freshRestaurant) && (freshRestaurant.rushMode || freshRestaurant.ordersPaused)) {
           throw new Error(
             `Sorry, ${freshRestaurant.name} is temporarily paused and not accepting new orders right now.`
           );
         }
 
-        // Skip real-time availability check for tour, scheduled and batch fulfillment
-        // orders — they are fulfilled on a future day, not on today's opening hours.
         if (!zoneScheduled && !futureFulfillment && !freshRestaurant.batchFulfillmentEnabled) {
           // Batch restaurants are already excluded by the guard above.
           const availability = checkRestaurantAvailability(
@@ -1059,13 +1056,13 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
         queryClient.setQueryData(["saved-payment-methods", restaurantId, account.id], activeCapabilities);
       }
       if (saveCard && paymentDecision.paymentMethod === "pay_now" && !activeCapabilities?.enabled) { setCardSaveUnavailable(true); throw new Error(t("checkoutSaveCardUnavailable")); }
-      if (checkoutRequiresPrepayment && paymentChoice === "card" && !selectedPaymentMethodId && saveCard && activeCapabilities?.hosted_signup_enabled &&
+      if (checkoutRequiresPrepayment && paymentChoice === "card" && !selectedPaymentMethodId && saveCard && !showDirectCard && activeCapabilities?.hosted_signup_enabled &&
           (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail.trim()) || composedCustomerName.split(/\s+/).length < 2)) {
         throw new Error(t("hostedSignupContactRequired"));
       }
       if ((enrolledAccountId || customerSessionStatus === "authenticated" && rememberDetails && checkoutDetailsChanged) && orderType !== "dine_in") {
         try {
-          const saved = await saveCustomerCheckoutProfile(restaurantId, checkoutProfileInput);
+          const saved = await saveCustomerCheckoutProfile(restaurantId, checkoutProfileInput, loyalty.selected ? loyalty.selectedAccount : undefined);
           queryClient.setQueryData(["customer-checkout-profile", restaurantId, enrolledAccountId ?? guestAccount?.id], saved);
         } catch {
           throw new Error(t("checkoutProfileSaveError"));
@@ -1077,6 +1074,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
       // verified trusted customer's explicit cash choice is the one exception:
       // it records payment at handover instead of opening a hosted checkout.
       const payload: OrderPayload = {
+        expectedHoldAmountMinor: requiresWeightHold ? weightHoldMinor ?? undefined : undefined,
         restaurantId,
         tableId,
         sessionId,
@@ -1088,6 +1086,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
         customerEmail: customerEmail.trim() || undefined,
         customerLocale: locale,
         deliveryAddressToken: orderType === "delivery" ? addressSelection?.token : undefined,
+        addressChoiceObservation: orderType === "delivery" ? addressSelection?.observation : undefined,
         deliveryAddress: orderType === "delivery" ? deliveryAddress : undefined,
         deliveryCity: orderType === "delivery" ? deliveryCity : undefined,
         deliveryFloor: orderType === "delivery" ? deliveryFloor : undefined,
@@ -1105,24 +1104,22 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
         customFields: Object.keys(customFieldValues).length > 0
           ? Object.fromEntries(Object.entries(customFieldValues).filter(([, v]) => v !== "" && v !== false))
           : undefined,
-        tourId,
-        // The tour's delivery date IS the fulfillment date. The server re-resolves
-        // it from the tour and ignores anything else the client sends; keeping the
-        // payload honest is what makes the confirmation screen show the right day.
-        // An immediate ("Disponible maintenant") cart is same-day: send no
-        // scheduling fields so the server classifies it as immediate, not batch.
-        isScheduled: cartIsImmediate ? undefined : (isTour ? true : (isScheduled || undefined)),
-        scheduledFor: cartIsImmediate ? undefined : (isTour ? tour?.deliveryDate : (isScheduled && scheduledFor ? scheduledFor : undefined)),
-        scheduledPickupWindowStart: cartIsImmediate ? undefined : (isTour ? tour?.deliveryStart : (isScheduled && selectedSlot ? selectedSlot.start : undefined)),
-        scheduledPickupWindowEnd: cartIsImmediate ? undefined : (isTour ? tour?.deliveryEnd : (isScheduled && selectedSlot ? selectedSlot.end : undefined)),
+
+        isScheduled: cartIsImmediate ? undefined : ((isScheduled || undefined)),
+        scheduledFor: cartIsImmediate ? undefined : ((isScheduled && scheduledFor ? scheduledFor : undefined)),
+        scheduledPickupWindowStart: cartIsImmediate ? undefined : ((isScheduled ? submissionWindow?.start : undefined)),
+        scheduledPickupWindowEnd: cartIsImmediate ? undefined : ((isScheduled ? submissionWindow?.end : undefined)),
         items: lines.filter((l) => !l.comboId).map((line) => ({
           itemId: line.item.id,
+          sourceMenuId:line.sourceMenuId,
           quantity: line.quantity,
           note: line.note,
           selectedVariantId: line.selectedVariantId,
           selectedVariantNote: line.selectedVariantNote,
+          optionSelections: line.optionSelections,
           modifiers: line.modifiers?.map((modifier) => ({
-            modifierId: modifier.id,
+            modifierId: modifier.catalogModifierId ?? modifier.id,
+            selectionIndex: modifier.selectionIndex,
             note: modifier.note,
             applied: true,
             operator: modifier.operator,
@@ -1134,6 +1131,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
         combos: lines.filter((l) => l.comboId && l.comboSelections).flatMap((line) =>
           (line.comboOrderBatch ?? [line.comboSelections!]).map((perCombo) => ({
             comboItemId: line.comboId!,
+          sourceMenuId:line.sourceMenuId,
             selections: perCombo.map((sel) => ({
               stepId: sel.stepId,
               menuItemId: sel.menuItemId,
@@ -1144,36 +1142,81 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
           })),
         ),
         paymentMethod: paymentDecision.paymentMethod,
+        cashGuaranteeAccepted: requiresCashGuarantee && cashGuaranteeAccepted,
+        expectedCashGuaranteeAmountMinor: requiresCashGuarantee ? Math.round(grandTotal * 100) : undefined,
         paymentRequired: paymentDecision.paymentRequired,
         saveCard:
           paymentDecision.paymentMethod === "pay_now" &&
           activeCapabilities?.enabled === true &&
           selectedPaymentMethodId === null &&
           saveCard,
-        directCard: !enrolledAccountId && paymentDecision.paymentMethod === "pay_now" && directCardCapability && selectedPaymentMethodId === null && saveCard,
+        directCard: !wallet && showDirectCard,
+        paymentWallet: wallet?.wallet,
+        walletAmountMinor: wallet?.amount,
         paymentMethodTokenId:
-          paymentDecision.paymentMethod === "pay_now"
+          paymentDecision.paymentMethod === "pay_now" && !wallet
             ? selectedPaymentMethodId ?? undefined
             : undefined,
         otpProof: orderType === "dine_in" ? undefined : guestProof || undefined,
       };
+      let loyaltyPrepared:Awaited<ReturnType<typeof loyalty.prepare>>|undefined;
+      let encrypted: EncryptedCardPayment | undefined;
       try {
+        loyaltyPrepared=await loyalty.prepare(payload);
         if (payload.directCard) {
-          if (!cardCaptureRef.current) throw new Error("Card capture unavailable");
-          // Ciphertext is ephemeral and never retained in the mutation cache.
-          encryptedCardRef.current = await cardCaptureRef.current.prepare();
+          if (!cardCaptureRef.current) throw new Error(t("paymentServiceUnavailable"));
+          encrypted = await cardCaptureRef.current.prepare();
         }
-        const data = await createOrder(payload);
-        return { ...data, directCard: payload.directCard === true };
+        const data = await createOrder(loyaltyPrepared.payload,loyaltyPrepared.options);
+        let cardSaveFailed = false;
+        if (wallet) {
+          if (data.paymentWallet !== wallet.wallet || !data.receiptToken) throw new Error(t("walletUnavailable"));
+          let completed = false;
+          try {
+            const result = await chargeVerifoneWallet(String(data.orderId), restaurantId, data.receiptToken, wallet.wallet, wallet.payload, wallet.amount);
+            completed = result.completed;
+          } catch {
+            // The owned order can be checked again without replaying this token.
+          }
+          walletResult.current = { order: data, completed };
+        }
+        if (data.directCard && encrypted && data.receiptToken) {
+          try {
+            const sale = await chargeEncryptedCard(String(data.orderId), restaurantId, encrypted, data.receiptToken);
+            cardSaveFailed = sale.card_save_unavailable === true;
+          } catch {
+            // The order already exists. Its confirmation page reads the current
+            // payment status and only offers a retry when the server permits it.
+          }
+        }
+        return { ...data,cardSaveFailed,loyaltyOperationId:loyaltyPrepared.operationId,loyaltyAccount:loyaltyPrepared.options?.account };
       } catch (error) {
-        encryptedCardRef.current = null;
+        loyalty.failed(loyaltyPrepared?.operationId);
+        if(error instanceof ApiError&&(error.status===401||error.message==="loyalty_session_changed"))void useGuestAccount.getState().hydrateSession();
         throw error;
+      } finally {
+        if (encrypted) encrypted.encrypted_card = encrypted.encrypted_identity_card_number = "";
       }
     },
+    onSettled: () => {
+      if (!walletActive.current) orderSubmission.current = false;
+    },
     onSuccess: async (data) => {
+      if (data.paymentWallet) return;
+      if(data.loyaltyAccount&&useGuestAccount.getState().account?.id!==data.loyaltyAccount)return;
+      const clearCurrentCart=data.loyaltyOperationId?await loyalty.complete(data.loyaltyOperationId):true;
+      const query = new URLSearchParams({ restaurantId });
+      if (pageSlug) query.set("pageSlug", pageSlug);
+      if (tableId) query.set("tableId", tableId);
+      if (sessionId) query.set("sessionId", sessionId);
+      if (data.receiptToken) query.set("t", data.receiptToken);
+      if (data.cardSaveFailed) query.set("cardSave", "unavailable");
+      if (data.paymentPageUnavailable) query.set("paymentPage", "unavailable");
+      if (data.loyaltyOperationId) query.set("loyaltyRequestId", data.loyaltyOperationId);
+      const confirmationHref = `/order/confirmation/${data.orderId}?${query}`;
       rememberOrderPage(restaurantId, String(data.orderId), pageSlug);
       setOrderPlaced(true);
-      clear();
+      if(clearCurrentCart) clear();
 
       // Refresh table session so other guests see the new order
       if (orderType === "dine_in" && sessionId) {
@@ -1181,44 +1224,22 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
       }
 
       if (data.directCard) {
-        const encrypted = encryptedCardRef.current;
-        encryptedCardRef.current = null;
-        let completed = false, declined = false;
-        try {
-          if (encrypted) {
-            const result = await chargeEncryptedCard(String(data.orderId), restaurantId, encrypted);
-            completed = result.completed;
-            declined = result.declined === true;
-          }
-        } catch {
-          // The order exists. Never create another order or replay the charge
-          // after a timeout. The backend reconciles using its persisted key.
-        } finally {
-          if (encrypted) { encrypted.encrypted_card = ""; encrypted.encrypted_identity_card_number = ""; }
-        }
-        if (completed || declined) {
-          const query = new URLSearchParams({ orderId: String(data.orderId) });
-          if (data.receiptToken) query.set("t", data.receiptToken);
-          router.push(`/r/${restaurant?.slug || restaurantId}/payment/${completed ? "success" : "failed"}?${query.toString()}`);
-        } else {
-          const query = new URLSearchParams({ restaurantId });
-          if (data.receiptToken) query.set("t", data.receiptToken);
-          if (pageSlug) query.set("pageSlug", pageSlug);
-          router.push(`/order/confirmation/${data.orderId}?${query.toString()}`);
-        }
+        router.push(confirmationHref);
         return;
       }
 
       // A saved card is charged server-side using the Verifone reuse token, so
       // the customer normally remains inside Foody. A paymentUrl means the
       // provider requires a fresh hosted card step.
-      if (paymentDecision.paymentRequired && selectedPaymentMethodId) {
+      if (paymentChoice === "card" && paymentDecision.paymentRequired && selectedPaymentMethodId) {
         const slug = restaurant?.slug || restaurantId;
         try {
           const result = await chargeSavedPaymentMethod(
             String(data.orderId),
             restaurantId,
             selectedPaymentMethodId,
+            undefined,
+            commerceProvider(savedPaymentMethods.find(method => method.id === selectedPaymentMethodId)?.provider),
           );
           if (result.completed) {
             const successQuery = new URLSearchParams({ orderId: String(data.orderId) });
@@ -1227,43 +1248,51 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
             return;
           }
           if (result.paymentUrl) {
-            window.location.href = result.paymentUrl;
+            openHostedOrderPayment(result.paymentUrl, confirmationHref);
             return;
           }
         } catch {
           // The order already exists. Continue to confirmation, where payment
           // remains pending and can be retried without recreating the order.
         }
-        const qs = `?restaurantId=${restaurantId}${pageSlug ? `&pageSlug=${encodeURIComponent(pageSlug)}` : ""}${tableId ? `&tableId=${tableId}` : ""}${sessionId ? `&sessionId=${sessionId}` : ""}${data.receiptToken ? `&t=${encodeURIComponent(data.receiptToken)}` : ""}`;
-        router.push(`/order/confirmation/${data.orderId}${qs}`);
+        router.push(confirmationHref);
         return;
       }
       
-      // If payment URL is provided, redirect to PayPlus
+      // Open the hosted page when the payment provider returned a link.
       if (data.paymentUrl) {
-        window.location.href = data.paymentUrl;
+        openHostedOrderPayment(data.paymentUrl, confirmationHref);
       } else if (orderType === "dine_in" && tableId && restaurant) {
         // Dine-in without prepayment: go back to the table page
         const slug = restaurant.slug || restaurantId;
         const tableUrl = `/r/${slug}/table/${tableId}${sessionId ? `?sessionId=${sessionId}` : ""}`;
         router.push(tableUrl);
       } else {
-        // Pickup/delivery: go to the post-order confirmation page (which
-        // routes to the live tracker via its track_order button).
-        // The receipt token comes straight back from createOrder and is the
-        // customer's proof that this order is theirs. Without it the public
-        // order endpoint answers with the order's state and none of their own
-        // details, so the confirmation page could not read their address back.
-        const qs = `?restaurantId=${restaurantId}${pageSlug ? `&pageSlug=${encodeURIComponent(pageSlug)}` : ""}${tableId ? `&tableId=${tableId}` : ""}${sessionId ? `&sessionId=${sessionId}` : ""}${data.receiptToken ? `&t=${encodeURIComponent(data.receiptToken)}` : ""}`;
-        router.push(`/order/confirmation/${data.orderId}${qs}`);
+        router.push(confirmationHref);
       }
     },
     onError: (error: Error) => {
-      if (["delivery_slot_changed","delivery_slot_required","delivery_calendar_unavailable"].includes(error.message)) setCalendarRetry(value=>value+1);
-      if (error.message === 'delivery_address_selection_required') {
-        setAddressSelection(undefined); setDeliveryLatLng(null); setAddressSelectionError(true);
+      if (error.message === "card_payment_flow_changed") void paymentCapabilities.refetch();
+      if (error.message === "weight_hold_changed" || error.message === "weight_hold_unavailable") {
+        void fetchRestaurant(restaurantId).then(setRestaurant).catch(() => setRestaurant(current => current ? { ...current, weightHoldBufferPercent: undefined } : current));
       }
-      encryptedCardRef.current = null;
+      if (["delivery_slot_changed","delivery_slot_required","delivery_calendar_unavailable","same_day_disabled","same_day_outside_coverage","same_day_unavailable","delivery_order_deadline_passed","fulfillment_availability_changed","batch_ordering_closed"].includes(error.message)) setCalendarRetry(value=>value+1);
+      if (error.message === 'delivery_address_selection_required') {
+        const submitted = submittedAddress.current;
+        if (submitted?.revision === addressRevision.current && submitted.selection) {
+          const choice = submitted.selection;
+          void confirmDeliveryAddress(restaurantId, { address: choice.address, city: choice.city }).then(renewed => {
+            if (submitted.revision !== addressRevision.current || !samePostalBuilding(choice, renewed)) return;
+            selectAddress(renewed);
+            createOrderMutation.reset();
+          }).catch(() => {
+            if (submitted.revision !== addressRevision.current) return;
+            setAddressSelection(undefined); setDeliveryLatLng(null); setAddressSelectionError(true);
+          });
+        } else if (submitted?.revision === addressRevision.current) {
+          setAddressSelectionError(true);
+        }
+      }
       // A rejection here is usually the server availability guard catching an item
       // that sold out between our last check and submit. Re-fetch so the proactive
       // per-line UI lights up and the customer can fix the offending line.
@@ -1271,15 +1300,28 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
     },
   });
 
-  // A tour order can be refused for reasons the customer can act on, and the
-  // server states them as codes. `tour_closed` is the one that really happens:
-  // the round shut while the form was being filled in, and the customer is owed
-  // that sentence rather than a raw error string.
   const createOrderErrorMessage = (() => {
-    if (!createOrderMutation.isError) return "";
+    if (!createOrderMutation.isError || createOrderMutation.error instanceof VerifoneCardInputError) return "";
     const raw = (createOrderMutation.error as Error | null)?.message ?? "";
     if (raw === "delivery_address_selection_required") return t("selectVerifiedAddress");
     switch (raw) {
+      case "card_payment_flow_changed":
+        return t("cardPaymentFlowChanged");
+      case "save_card_unavailable":
+        return t("checkoutSaveCardUnavailable");
+      case "invalid_customer_phone":
+        return t("invalidCustomerPhone");
+      case "direct_card_unavailable":
+        return t("paymentServiceUnavailable");
+      case "wallet_amount_changed":
+        return t("walletAmountChanged");
+      case "wallet_unavailable":
+        return t("walletUnavailable");
+      case "delivery_order_deadline_passed": return t("deliveryOrderDeadlinePassed");
+      case "fulfillment_availability_changed": return t("preparedStockChanged");
+      case "same_day_disabled": return t("deliveryTodayDisabled");
+      case "same_day_outside_coverage": return t("deliveryTodayOutsideCoverage");
+      case "same_day_unavailable": return t("deliveryTodayUnavailable");
       case "delivery_slot_changed":
         return t("deliverySlotChanged");
       case "delivery_slot_required":
@@ -1288,18 +1330,19 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
         return t("deliveryCalendarUnavailable");
       case "delivery_address_unresolved":
         return t("deliveryRefineAddress");
-      case "tour_not_found":
-        return t("tourUnavailable");
-      case "tour_closed":
-        return t("tourOrderClosed");
-      case "tour_address_outside_zone":
-        return t("tourAddressOutside");
-      case "tour_address_unresolved":
-        return t("deliveryRefineAddress");
-      case "tour_item_mismatch":
-        return t("tourItemMismatch");
       case "restaurant_calendar_closed":
         return t("calendarOrderClosed");
+      case "cash_guarantee_unavailable":
+      case "cash_guarantee_date_unavailable":
+      case "cash_guarantee_fixed_amount_required":
+      case "cash_guarantee_amount_unavailable":
+        return t("cashGuaranteeUnavailable");
+      case "cash_guarantee_amount_changed":
+        return t("cashGuaranteeAmountChanged");
+      case "weight_hold_changed":
+        return t("weightHoldChanged");
+      case "weight_hold_unavailable":
+        return t("weightHoldUnavailable");
       case "fulfillment_slot_required":
         // The backstop behind slotMissing. Reaching it means the picker never
         // loaded (a failed scheduling-config call), so the customer is sent
@@ -1311,7 +1354,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
   })();
 
   const createOrderNeedsSlot =
-    (createOrderMutation.error as Error | null)?.message === "fulfillment_slot_required";
+    ["fulfillment_slot_required","fulfillment_availability_changed","delivery_order_deadline_passed"].includes((createOrderMutation.error as Error | null)?.message??"");
 
   // Per-restaurant override: when the restaurant has chosen to skip phone-validation codes,
   // phone verification is disabled; the contact phone is still collected.
@@ -1346,33 +1389,36 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
   useEffect(() => {
     if (checkoutProfile.isSuccess && !checkoutDetailsChanged) setRememberDetails(false);
   }, [checkoutProfile.isSuccess, checkoutDetailsChanged]);
-  const showCardSave = checkoutRequiresPrepayment && paymentChoice === "card" && selectedPaymentMethodId === null && savedCardCapability;
-  const accountEnrollment = !previewMode && orderType !== "dine_in" && (customerSessionStatus === "anonymous"
+  const canSaveNewCard = (saveCard || !usesNewCardFlow || paymentCapabilities.isSuccess &&
+    (verifoneFlow !== "integrated" || paymentCapabilities.data.direct_card_save_enabled === true)) &&
+    (customerSessionStatus === "authenticated"
+      ? savedCardCapability || cardSaveUnavailable
+      : customerSessionStatus === "anonymous" && emailEnrollment && paymentCapabilities.data?.enabled === true);
+  const accountEnrollment = !preparedMode && !previewMode && orderType !== "dine_in" && (customerSessionStatus === "anonymous"
     ? <CheckoutAccountEnrollment email={customerEmail} password={enrollmentPassword} enabled={emailEnrollment}
         onEmailChange={value => { setCustomerEmail(value); setEnrollmentError(""); }} onPasswordChange={value => { setEnrollmentPassword(value); setEnrollmentError(""); }}
         onEnabledChange={value => { setEmailEnrollment(value); setEnrollmentPassword(""); setSaveCard(false); setEnrollmentError(""); createOrderMutation.reset(); }}
         onSignedIn={() => { setEnrollmentPassword(""); setEmailEnrollment(false); setSaveCard(false); setRememberDetails(true); setAccountEnrollmentCompleted(true); }}
-        disabled={createOrderMutation.isPending} error={enrollmentError || (emailEnrollment && enrollmentCapabilities.isError ? t("savedCardsLoadError") : "")}
-        canSaveCard={checkoutRequiresPrepayment && paymentChoice === "card" && enrollmentCapabilities.data?.enabled === true} saveCard={saveCard} onSaveCardChange={setSaveCard} />
+        disabled={createOrderMutation.isPending} error={enrollmentError || (emailEnrollment && paymentCapabilities.isError ? t("savedCardsLoadError") : "")} />
     : accountEnrollmentCompleted && customerSessionStatus === "authenticated"
       ? <p role="status" data-checkout-account-ready className="border-t border-[var(--divider)] pt-5 text-sm leading-relaxed text-[var(--text)]">{t("checkoutAccountReady")}</p>
       : null);
-  const checkoutPreferences = !previewMode && customerSessionStatus === "authenticated" && orderType !== "dine_in"
+  const checkoutPreferences = !preparedMode && !previewMode && customerSessionStatus === "authenticated" && orderType !== "dine_in"
     ? <CheckoutPreferences
         detailsChanged={!checkoutProfile.isFetching && (checkoutProfile.isSuccess || checkoutProfile.isError) && checkoutDetailsChanged}
-        detailsSaved={checkoutDetailsSaved}
         updatingDetails={!!checkoutProfile.data?.profile.phone}
         rememberDetails={rememberDetails} onRememberDetailsChange={setRememberDetails}
-        canSaveCard={showCardSave || cardSaveUnavailable} saveCard={saveCard} onSaveCardChange={value => { setSaveCard(value); if (!value) setCardSaveUnavailable(false); }}
-        hostedSignup={hostedSignupCapability && !directCardCapability}
         disabled={createOrderMutation.isPending || customerDataLoading || revokeSavedMethodMutation.isPending}
       />
     : null;
 
   useEffect(() => {
+    if (preparedMode) return;
     const nextId = guestAccount?.id ?? null;
     if (previousAccountId.current !== null && previousAccountId.current !== nextId) {
       setCustomerFirstName(""); setCustomerName(""); setCustomerPhone(""); setCustomerEmail("");
+      setPhoneCountrySelection(null);
+      lastBuilding.current = null; addressEdited.current = false;
       setDeliveryAddress(""); setDeliveryCity(""); setDeliveryFloor(""); setDeliveryApt("");
       setDeliveryEntryCode(""); setDeliveryNotes(""); setAddressSelection(undefined); setDeliveryLatLng(null);
       setCustomFieldValues({}); customFieldDrafts.current = {};
@@ -1382,10 +1428,10 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
       savedCardChoiceScope.current = null;
     }
     previousAccountId.current = nextId;
-  }, [guestAccount?.id]);
+  }, [guestAccount?.id, preparedMode]);
 
   useEffect(() => {
-    if (previewMode || !restaurant || customerSessionStatus !== "authenticated" || !guestAccount || checkoutProfile.isPending || checkoutProfile.isFetching) return;
+    if (preparedMode || previewMode || !restaurant || customerSessionStatus !== "authenticated" || !guestAccount || checkoutProfile.isPending || checkoutProfile.isFetching) return;
     const scope = `${restaurantId}:${guestAccount.id}:${orderType}:${checkoutProfile.data ? "saved" : "fallback"}`;
     if (profileAppliedScope === scope) return;
     setProfileAppliedScope(scope);
@@ -1400,13 +1446,13 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
     if (guestAccount.email) setCustomerEmail(value => value || guestAccount.email);
     const phone = profile?.phone || guestAccount.phone;
     if (phone && !customerPhone) {
-      const dial = COUNTRY_CODES.find(country => phone.startsWith(country.code));
-      if (dial) setCountryCode(dial.code);
-      setCustomerPhone(value => value || (dial ? phone.slice(dial.code.length) : phone));
+      const restored = customerPhoneParts(phone, countryCode);
+      if (restored) setCountryCode(restored.callingCode);
+      setCustomerPhone(value => value || restored?.nationalNumber || phone);
     }
     if (profile && orderType !== "dine_in") setCustomFieldValues(current => restoreCheckoutFields(checkoutForm, profile.custom_fields?.[orderType], current));
     if (orderType !== "delivery" || !profile) return;
-    if (!deliveryAddress || deliveryAddress === profile.address) {
+    if (!addressEdited.current && (!deliveryAddress || samePostalBuilding({ address: deliveryAddress, city: deliveryCity }, profile))) {
       setDeliveryAddress(value => value || profile.address);
       setDeliveryCity(value => value || profile.city);
       if (checkoutProfile.data?.address_selection && !addressSelection) {
@@ -1418,10 +1464,10 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
       setDeliveryEntryCode(value => value || profile.entry_code);
       setDeliveryNotes(value => value || profile.delivery_notes);
     }
-  }, [previewMode, restaurant, customerSessionStatus, guestAccount, checkoutProfile.data, checkoutProfile.isPending, checkoutProfile.isFetching, restaurantId, checkoutForm, orderType, deliveryAddress, addressSelection, customerPhone, profileAppliedScope]);
+  }, [previewMode, restaurant, customerSessionStatus, guestAccount, checkoutProfile.data, checkoutProfile.isPending, checkoutProfile.isFetching, restaurantId, checkoutForm, orderType, deliveryAddress, deliveryCity, addressSelection, customerPhone, profileAppliedScope, countryCode, setCountryCode, preparedMode]);
 
   const detailsScope = `${restaurantId}:${guestAccount?.id}:${orderType}`;
-  const compactContactEligible = !previewMode && !isTour && orderType !== "dine_in" && customerSessionStatus === "authenticated" && checkoutProfile.isSuccess;
+  const compactContactEligible = (!preparedMode && !previewMode) && orderType !== "dine_in" && customerSessionStatus === "authenticated" && checkoutProfile.isSuccess;
   const contactValues = useMemo<Record<string, string | boolean>>(() => ({
     ...customFieldValues,
     customer_first_name: customerFirstName, customer_name: customerName, customer_phone: customerPhone,
@@ -1431,7 +1477,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
   const contactControls = useCallback(() => Array.from(contactFieldsRef.current?.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input,select,textarea") ?? [])
     .filter(control => control.type !== "checkbox"), []);
   const addressReadyForSummary = orderType !== "delivery" || (!!deliveryAddress.trim() && !!deliveryCity.trim() && !autocomplete.isPending && !autocomplete.isError && (!autocompleteEnabled || !!addressSelection));
-  const contactBasicsValid = !!checkoutProfileInput.name.trim() && !!customerPhone.trim() && addressReadyForSummary && !billingNameError &&
+  const contactBasicsValid = !!checkoutProfileInput.name.trim() && !!normalizePhone(customerPhone) && addressReadyForSummary && !billingNameError &&
     (checkoutForm !== null || paymentDecision.paymentMethod !== "pay_now" || customerName.trim().split(/\s+/u).length >= 2);
   // Read native validity after the profile and child input validation are applied. This preserves published
   // visibility/type rules and avoids collapsing while missing fields are filled.
@@ -1473,13 +1519,14 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
 
   // OTP is required for delivery/pickup unless the form turned it off OR the
   // restaurant-level otpSkipMode is on (legacy override kept for back-compat).
-  const otpRequired = checkoutForm
+  const otpRequired = !preparedMode && (checkoutForm
     ? checkoutForm.require_auth && !otpSkipMode
-    : !otpSkipMode;
+    : !otpSkipMode);
 
   const cashSelectionReady = cashSelectionAllowed({
     policyAllows: cashAllowedByPolicy,
     trusted: isTrustedCustomer,
+    trustRequired: restaurant?.cashPaymentPolicy !== "all",
     otpRequired,
     hasCurrentPhoneProof,
   });
@@ -1492,6 +1539,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
 
   const handleCustomerPhoneChange = (value: string) => {
     setCustomerPhone(value);
+    setPhoneError(false);
     setOtpOpen(false);
     setOtpCode("");
     setOtpError("");
@@ -1501,6 +1549,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
 
   const handleCountryCodeChange = (value: string) => {
     setCountryCode(value);
+    setPhoneError(false);
     setOtpOpen(false);
     setOtpCode("");
     setOtpError("");
@@ -1511,11 +1560,11 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
   // Eligibility is an admin-managed exception. Check the current phone only;
   // stale responses never reveal cash for a different phone or restaurant.
   useEffect(() => {
-    if (previewMode || !cashAllowedByPolicy || !customerPhone.trim() ||
+    if (previewMode || !cashAllowedByPolicy || restaurant?.cashPaymentPolicy === "all" || !customerPhone.trim() ||
         (otpRequired && !hasCurrentPhoneProof)) return;
     let active = true;
-    const requestedPhone = customerPhone.startsWith("+") ? customerPhone
-      : `${countryCode}${customerPhone.replace(/^0/, "")}`;
+    const requestedPhone = normalizeCustomerPhone(customerPhone, countryCode);
+    if (!requestedPhone) return;
     const timer = window.setTimeout(() => {
       setCashEligibilityError("");
       checkTrustedCustomer(restaurantId, requestedPhone, orderType,
@@ -1532,12 +1581,31 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
     }, 350);
     return () => { active = false; window.clearTimeout(timer); };
   }, [cashAllowedByPolicy, countryCode, customerPhone, orderType, otpRequired,
-      hasCurrentPhoneProof, guestProof, restaurantId, cashEligibilityAttempt, t, previewMode]);
+      hasCurrentPhoneProof, guestProof, restaurantId, restaurant?.cashPaymentPolicy, cashEligibilityAttempt, t, previewMode]);
 
   const handleDetailsSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    // Preview iframe — no backend calls, just keep the form open for editing.
-    if (previewMode) return;
+    if (validatePaymentDetails()) handleConfirmOrder();
+  };
+
+  const validatePaymentDetails = () => {
+    if (!previewMode && preparedMode && prepared.data?.started) { prepared.mutation.mutate({authorize_hold:eventHoldAccepted,expected_hold_amount_minor:eventHoldMinor}); return; }
+    if ((customerPhone.trim() || orderType !== 'dine_in') && !normalizePhone(customerPhone)) {
+      setPhoneError(true);
+      setDetailsEditing(true);
+      contactFormRef.current?.querySelector<HTMLInputElement>('input[type="tel"]')?.focus();
+      return;
+    }
+    // Native form validation and the local phone check run in both views.
+    // Preview stops before the real order and verification actions.
+    if (previewMode) {
+      setCheckedPreviewDraft(previewDraft);
+      return;
+    }
+    if (preparedMode) {
+      if (!checkoutBlocked && !eventInvalid && preparedDetails.name.trim()) prepared.mutation.mutate({...preparedDetails,authorize_hold:eventHoldAccepted,expected_hold_amount_minor:eventHoldMinor});
+      return;
+    }
     // Verifone needs both billing name components to accept customer_details.
     // The legacy form has one field, so ask for the full name before creating
     // an order that would otherwise open a blank customer form on the HPP.
@@ -1573,11 +1641,12 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
       else otpRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
       return;
     }
-    handleConfirmOrder();
+    return true;
   };
 
   const handleConfirmOrder = () => {
-    if (!previewMode && (checkoutBlocked || customerDataLoading)) return;
+    if (orderSubmission.current || cardFlowPending || (checkoutRequiresPrepayment && paymentChoice === "card" && paymentCapabilities.isLoading)) return;
+    if (preparedMode || !previewMode && (checkoutBlocked || customerDataLoading || weightHoldUnavailable)) return;
     if (
       paymentChoice === "cash" &&
       !cashSelectionReady
@@ -1589,16 +1658,58 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
       );
       return;
     }
+    if (requiresCashGuarantee && (!cashGuaranteeAccepted || cashGuaranteeUnavailable)) { setCashEligibilityError(t("cashGuaranteeUnavailable")); return; }
+    if(loyalty.blocked)return;
+    orderSubmission.current = true;
     createOrderMutation.mutate();
   };
 
-  const submitLabelKey = checkoutSubmitLabelKey({
+  const handleWalletPay = (wallet: VerifoneWallet, google?: GoogleWalletClient) => {
+    if (orderSubmission.current || !walletCapabilities || !contactFormRef.current?.reportValidity() ||
+      !validatePaymentDetails() || loyalty.blocked) return;
+    const googleConfig = walletCapabilities.google_pay;
+    if (wallet === "APPLE_PAY" ? !walletCapabilities.apple_pay : !google || !googleConfig) return;
+    const amount = Math.round(grandTotal * 100);
+    if (!Number.isSafeInteger(amount) || amount <= 0) return;
+    orderSubmission.current = true;
+    walletActive.current = true;
+    createOrderMutation.reset();
+    setWalletError("");
+    setWalletBusy(true);
+    const charge = async (payload: object) => {
+      walletSubmission.current = { wallet, payload, amount };
+      const data = await createOrderMutation.mutateAsync().catch(() => null);
+      return !!data && walletResult.current?.completed === true;
+    };
+    // Opening either wallet on this click preserves the browser's user activation.
+    const payment = wallet === "APPLE_PAY"
+      ? requestAppleWallet(restaurantId, restaurant?.name || "Foody", amount, charge)
+      : requestGoogleWallet(google!, googleConfig!, amount).then(async (payload) => { if (payload) await charge(payload); });
+    void payment.catch(() => setWalletError(t("walletUnavailable"))).finally(() => {
+      setWalletBusy(false);
+      walletSubmission.current = null;
+      walletActive.current = false;
+      const result = walletResult.current;
+      walletResult.current = null;
+      orderSubmission.current = false;
+      if (!result) return;
+      rememberOrderPage(restaurantId, String(result.order.orderId), pageSlug);
+      setOrderPlaced(true);
+      clear();
+      const query = new URLSearchParams({ restaurantId, t: result.order.receiptToken! });
+      if (pageSlug) query.set("pageSlug", pageSlug);
+      router.push(`/order/confirmation/${result.order.orderId}?${query}`);
+    });
+  };
+
+  const submitLabelKey = usesNewCardFlow && verifoneFlow === "iframe" ? "continueToPayment"
+    : loyalty.discountMinor>0&&grandTotal===0 ? "confirmOrder" : checkoutSubmitLabelKey({
+    savingOnVerifone: paymentChoice === "card" && saveCard && cardSavingUsesVerifonePage,
     paymentRequired: paymentDecision.paymentRequired,
     orderType,
-    isScheduled: !isTour && isScheduled,
+    isScheduled: isScheduled,
     isBatch:
-      !isTour &&
-      !zoneScheduled && !cartIsImmediate &&
+      (!zoneScheduled) && !cartIsImmediate &&
       !!restaurant?.batchFulfillmentEnabled &&
       !!batchConfig?.enabled,
   });
@@ -1609,10 +1720,13 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
   // banner) re-run, and a page refresh preserves the selection.
   const handleOrderDetailsConfirm = (
     newOrderType: OrderType,
-    intent: SchedulingIntent | null
+    intent: SchedulingIntent | null,
+    confirmService = false,
   ) => {
+    if (catalogueMode && newOrderType !== catalogueMode) return;
     const params = new URLSearchParams(searchParams.toString());
     params.set("orderType", newOrderType);
+    if (confirmService) params.set("service", newOrderType);
     if (intent) {
       params.set("isScheduled", "true");
       params.set("scheduledFor", intent.scheduledFor);
@@ -1625,7 +1739,12 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
       params.delete("scheduledPickupWindowEnd");
     }
     const href = `/order/${reviewCart ? "cart" : "checkout"}?${params.toString()}`;
-    if (!reviewCart || !openLocalCart?.(href, { replace: true })) router.replace(href);
+    if (!reviewCart) {
+      router.replace(href);
+    } else if (!openLocalCart?.(href, { replace: true })) {
+      // Update the current cart without opening the intercepted cart over it.
+      window.history.replaceState(null, "", href);
+    }
     setScheduleAdjusted(false);
     setIsScheduled(!!intent);
     setScheduledFor(intent?.scheduledFor ?? null);
@@ -1654,8 +1773,10 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
   const cartHref = `/order/cart?${commerceParams.toString()}`;
   const checkoutHref = `/order/checkout?${commerceParams.toString()}`;
   const menuParams = new URLSearchParams({ type: orderType });
+  if (websiteShopping) menuParams.set("browse", "1");
+  if (catalogueMode) menuParams.set("service", catalogueMode);
   if (sessionId) menuParams.set("sessionId", sessionId);
-  const menuHref = `/r/${restaurant?.slug || restaurantId}/${orderType === "dine_in" && tableId ? `table/${tableId}` : isTour && cartTourSlug ? `tournee/${cartTourSlug}` : pageSlug || sourceOrderPage?.slug || "order"}?${menuParams.toString()}`;
+  const menuHref = `/r/${restaurant?.slug || restaurantId}/${orderType === "dine_in" && tableId ? `table/${tableId}` : (pageSlug || sourceOrderPage?.slug || "order")}?${menuParams.toString()}`;
   const continueShopping = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     if (onContinueShopping) {
@@ -1664,35 +1785,42 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
     }
   };
   const backToCart = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (preparedMode) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     if (openLocalCart?.(cartHref)) event.preventDefault();
   };
-  const fulfillmentTiming = isTour && tour ? `${t("tourDeliveryOn").replace("{date}", formatDateLabel(tour.deliveryDate, locale, { lowerRelative: true }))}${tour.deliveryStart && tour.deliveryEnd ? ` · ${tour.deliveryStart} – ${tour.deliveryEnd}` : ""}`
-    : isScheduled && scheduledFor && selectedSlot ? `${formatDateLabel(scheduledFor, locale)} · ${zoneMode === "restaurant" ? t("deliverySlotPending") : `${selectedSlot.start} – ${selectedSlot.end}`}`
+  const fulfillmentTiming = preparedMode ? prepared.data?.scheduled_for ? <>{formatDateLabel(prepared.data.scheduled_for.slice(0, 10), locale)}{prepared.data.window_start && prepared.data.window_end && <> · <bdi dir="ltr">{prepared.data.window_start} – {prepared.data.window_end}</bdi></>}</> : t("asSoonAsPossible") : (isScheduled && scheduledFor && selectedSlot ? `${formatDateLabel(scheduledFor, locale)} · ${zoneMode === "restaurant" ? t("deliverySlotPending") : `${selectedSlot.start} – ${selectedSlot.end}`}`
     : restaurant?.batchFulfillmentEnabled && !cartIsImmediate ? batchConfig?.enabled ? <>
       {batchConfig.fulfillmentDays.map(day => {
         const window = orderType === "delivery" ? day.deliveryWindow : day.pickupWindow;
+        if (!window) return null;
         return <span className="block" key={day.date}>{formatDateLabel(day.date, locale)}{window ? ` · ${window.start} – ${window.end}` : ""}</span>;
       })}
-    </> : undefined : slotRequired ? t("chooseDateCta") : t("asSoonAsPossible");
+    </> : undefined : slotRequired ? t("chooseDateCta") : t("asSoonAsPossible"));
+  const canEditLocation = (!preparedMode && checkoutOrderingAvailable && !previewMode && !!restaurant) && orderType !== "dine_in" && !!rules?.canChooseLocation;
+  const reviewDelivery = reviewCart && canEditLocation && !needsServiceChoice && orderType === "delivery";
+  const missingCartAddress = reviewDelivery && (!deliveryAddress.trim() || (autocompleteEnabled && !addressSelection));
+  const cartAddressRejected = reviewDelivery && !missingCartAddress && zoneStatus === "blocked";
+  const cartAddressAction = missingCartAddress || cartAddressRejected;
+  const cartAddressChecking = reviewDelivery && !cartAddressAction && (zoneStatus === "checking" || !deliveryResult);
   const fulfillmentSummary = <CommerceFulfillment
     compact={!reviewCart}
-    location={`${orderTypeLabel}${orderType === "pickup" && restaurant?.address ? `: ${restaurant.address}` : orderType === "delivery" && deliveryAddress ? `: ${deliveryAddress}${deliveryCity ? `, ${deliveryCity}` : ''}` : ""}`}
-    timing={isScheduled && slotSelectable ? <span><span className="block text-xs">{t(zoneScheduled ? "deliveryCalendarTitle" : "preparationSelectedSlot")}</span>{fulfillmentTiming}</span> : fulfillmentTiming}
-    onLocation={checkoutOrderingAvailable && !previewMode && restaurant && !isTour && orderType !== "dine_in" && rules?.canChooseLocation ? () => setFulfillmentOpen(true) : undefined}
-    onTime={checkoutOrderingAvailable && !zoneScheduled && !previewMode && restaurant && orderType !== "dine_in" && rules?.canChooseTime ? () => setOrderDetailsOpen(true) : undefined}
+    location={needsServiceChoice ? websiteCopy.chooseMode : `${orderTypeLabel}${orderType === "pickup" && restaurant?.address ? `: ${restaurant.address}` : orderType === "delivery" && deliveryAddress ? `: ${deliveryAddress}${deliveryCity ? `, ${deliveryCity}` : ''}` : ""}`}
+    timing={needsServiceChoice ? undefined : isScheduled && slotSelectable ? <span><span className="block text-xs">{t(zoneScheduled ? "deliveryCalendarTitle" : "preparationSelectedSlot")}</span>{fulfillmentTiming}</span> : fulfillmentTiming}
+    onLocation={canEditLocation ? () => setFulfillmentOpen(true) : undefined}
+    onTime={!needsServiceChoice && !preparedMode && checkoutOrderingAvailable && !zoneScheduled && !previewMode && restaurant && orderType !== "dine_in" && rules?.canChooseTime ? () => setOrderDetailsOpen(true) : undefined}
   >
-    {!zoneScheduled && slotSelectable && restaurant && <PreparationAvailability restaurant={restaurant} config={schedulingConfig} selection={scheduledFor && selectedSlot ? { scheduledFor, selectedSlot } : null}
+    {!needsServiceChoice && !zoneScheduled && slotSelectable && restaurant && <PreparationAvailability restaurant={restaurant} config={schedulingConfig} selection={scheduledFor && selectedSlot ? { scheduledFor, selectedSlot } : null}
       loading={scheduleChecking} error={schedulingError} adjusted={scheduleAdjusted}
       onRetry={() => setCalendarRetry(value => value + 1)} onChooseEarliest={intent => handleOrderDetailsConfirm(orderType, intent)} />}
     {!checkoutOrderingAvailable && restaurant && <p data-checkout-ordering-unavailable role="status" className="mt-3 text-sm text-[var(--text-muted)]">
       {restaurant.rushMode || restaurant.ordersPaused ? t("rushMessage").replace("{name}", restaurant.name) : websiteCopy.noTimes}
     </p>}
-    {!zoneScheduled && !isTour && !cartIsImmediate && batchClosed && <p role="status" className="mt-3 text-sm text-[var(--text-muted)]">{t("batchOrderingClosed")}</p>}
-    {tourExpiredNotice}
+    {(!needsServiceChoice && !preparedMode && !zoneScheduled) && !cartIsImmediate && batchClosed && <p role="status" className="mt-3 text-sm text-[var(--text-muted)]">{t("batchOrderingClosed")}</p>}
+
   </CommerceFulfillment>;
   const preparationNotice = (line: CartLine) => {
-    if (!slotSelectable || !restaurant) return null;
+    if (needsServiceChoice || !slotSelectable || !restaurant) return null;
     const item = freshMenu?.items.find(item => item.id === line.item.id);
     if (!item) return null;
     const minutes = itemPreparationMinutes(item, restaurant, scheduledFor);
@@ -1700,12 +1828,15 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
       : t(item.preparationLeadTimeMinutes == null ? "preparationItemInherited" : "preparationItemOwn").replace("{duration}", formatLeadDuration(minutes, t));
     return <div className="commerce-muted mt-2 text-sm" data-item-preparation><p>{label}</p>{minutes !== null && item.preparationSchedule && <p>{t("preparationItemCalendar")}</p>}</div>;
   };
-  const totalsSummary = <CommerceOrderSummary subtotal={displayTotal} currency={currency} vatRate={vatRatePercent}
-    estimated={reviewCart || hasByWeightLines || (orderType === "delivery" && zoneStatus !== "ok")}
-    deliveryFee={orderType === "delivery" && zoneStatus === "ok" ? appliedDeliveryFee : undefined}
-    deliveryPending={orderType === "delivery" && zoneStatus !== "ok"} />;
+  const totalsSummary = <><CommerceOrderSummary subtotal={displayTotal} discount={preparedMode ? preparedDiscount : loyalty.discountMinor/100} currency={currency} vatRate={vatRatePercent}
+    estimated={preparedMode ? preparedDeliveryPending : reviewCart || loyalty.selected || hasByWeightLines || (orderType === "delivery" && zoneStatus !== "ok")}
+    deliveryFee={!needsServiceChoice && orderType === "delivery" && (preparedMode ? !preparedDeliveryPending : zoneStatus === "ok") ? appliedDeliveryFee : undefined}
+    deliveryPending={preparedMode ? preparedDeliveryPending : !needsServiceChoice && orderType === "delivery" && zoneStatus !== "ok"} />
+    {requiresWeightHold && <WeightHoldNotice amountMinor={weightHoldMinor} bufferPercent={restaurant?.weightHoldBufferPercent} currency={currency} />}</>;
 
-  if (!hydrated) {
+  const submitting = preparedMode ? prepared.mutation.isPending : createOrderMutation.isPending || walletBusy;
+
+  if (!hydrated || prepared.loading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="animate-pulse text-ink-muted">Loading...</div>
@@ -1728,10 +1859,14 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
         <Link href={menuHref} onClick={continueShopping} className="commerce-logo" aria-label={restaurant?.name}>
           {restaurant?.logoUrl ? <Image src={restaurant.logoUrl} alt={restaurant.name} width={120} height={48} className="max-h-12 w-auto object-contain" /> : restaurant?.name}
         </Link>
-        <LanguageToggle />
+        <LanguageToggle dropdownPlacement="below" />
       </header>
 
-      {reviewCart ? <div className="commerce-container">
+      {preparedMode && (prepared.unavailable || prepared.data?.paid) ? <section className="commerce-container py-12 space-y-6">
+        <h1 className="commerce-title">{prepared.data?.event_completed ? eventOrderCopy[locale].confirmed : t(prepared.data?.paid ? "preparedCheckoutPaid" : "yourCart")}</h1>
+        {prepared.unavailable && <><p role="alert">{t("preparedCheckoutUnavailable")}</p><button className="commerce-secondary" onClick={prepared.refresh}>{t("preparedCheckoutRefresh")}</button></>}
+        {prepared.data?.paid && <Link className="commerce-primary" href={`/order/confirmation/${preparedOrderId}?${new URLSearchParams({ restaurantId, t: preparedToken })}`}>{t("preparedCheckoutViewOrder")}</Link>}
+      </section> : reviewCart ? <div className="commerce-container">
         <h1 className="commerce-title">{t("yourCart")}</h1>
         {displayLines.length === 0 ? <div className="space-y-6 py-12 text-center">
           <p>{t("emptyCart")}</p><Link href={menuHref} onClick={continueShopping} className="commerce-secondary inline-flex">{t("continueShopping")}</Link>
@@ -1739,23 +1874,33 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
           <section className="min-w-0">
             <div className="mb-8 md:hidden">{fulfillmentSummary}</div>
             <h2 className="commerce-section-title">{t("yourOrder")} ({totalItems} {t("items")})</h2>
-            <CommerceCartItems lines={displayLines} currency={currency} editable={!previewMode} onEdit={previewMode ? undefined : setEditingLine} notice={line => {
+            <CommerceCartItems lines={displayLines} currency={currency} editable={!previewMode && !preparedMode} onEdit={previewMode || preparedMode ? undefined : setEditingLine} notice={line => {
               const availability = lineAvailability.get(line.id);
               return <>{preparationNotice(line)}{availability && availability.status !== "ok" && <p role="status" className="mt-2 text-sm text-[var(--error)]">{t("itemsUnavailableHelp")}</p>}</>;
             }} />
-            <Link href={menuHref} onClick={continueShopping} className="commerce-secondary mt-6 flex">{t("addMoreItems")}</Link>
+            {preparedMode ? <p className="commerce-muted mt-6 text-sm">{t("preparedCheckoutFixedBasket")}</p> : <Link href={menuHref} onClick={continueShopping} className="commerce-secondary mt-6 flex">{t("addMoreItems")}</Link>}
           </section>
           <aside className="commerce-summary space-y-8">
             <div className="hidden md:block">{fulfillmentSummary}</div>
             {totalsSummary}
-            {hasByWeightLines && <p className="commerce-notice text-sm">{t("byWeightHoldHelp")}</p>}
-            {isBelowMinimum && <p role="status" className="text-sm text-[var(--error)]">{t("minimumOrderRemaining").replace("{amount}", money(minimumOrderDelivery - displayTotal))}</p>}
+            {hasByWeightLines && !requiresWeightHold && <p className="commerce-notice text-sm">{t("byWeightActualHelp")}</p>}
+            {!needsServiceChoice && isBelowMinimum && <p role="status" className="text-sm text-[var(--error)]">{t("minimumOrderRemaining").replace("{amount}", money(minimumOrderDelivery - displayTotal))}</p>}
             {hasBlockedLines && <p role="status" className="text-sm text-[var(--error)]">{t("itemsUnavailableHelp")}</p>}
             <div ref={cartActionRef} className="commerce-cart-action">
-              <button type="button" className="commerce-primary flex-wrap gap-x-3" disabled={previewMode || checkoutBlocked}
-                onClick={() => router.push(checkoutHref)}>
-                <span>{t("continueToPayment")}</span><span className="tabular-nums">{money(grandTotal)}</span>
-              </button>
+              {cartAddressRejected && <p role="status" className="mb-2 text-sm text-[var(--error)]">{zoneBlockedMessage}</p>}
+              {cartAddressChecking && <p role="status" className="commerce-muted mb-2 text-sm">{websiteCopy.checking}</p>}
+              {needsServiceChoice ? (
+                <button type="button" className="commerce-primary" disabled={!checkoutOrderingAvailable}
+                  onClick={() => setFulfillmentOpen(true)}>{websiteCopy.chooseMode}</button>
+              ) : cartAddressAction ? (
+                <button type="button" className="commerce-primary"
+                  onClick={() => setFulfillmentOpen(true)}>{websiteCopy.address}</button>
+              ) : (
+                <button type="button" className="commerce-primary flex-wrap gap-x-3" disabled={previewMode || checkoutBlocked}
+                  onClick={() => router.push(checkoutHref)}>
+                  <span>{t("continueToPayment")}</span><span className="tabular-nums">{money(grandTotal)}</span>
+                </button>
+              )}
             </div>
             <div className="md:hidden" style={{ height: cartActionHeight }} aria-hidden="true" />
           </aside>
@@ -1768,30 +1913,33 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
       <div className="commerce-container commerce-columns commerce-checkout-columns">
         <div className="order-1 min-w-0 md:order-none">
           <div className="space-y-8">
-            {!previewMode && customerSessionStatus === "anonymous" && orderType !== "dine_in" && (
+            {!preparedMode && !previewMode && customerSessionStatus === "anonymous" && orderType !== "dine_in" && (
               <section className="commerce-section" data-checkout-sign-in>
                 <CustomerSignIn variant="compact" initialEmail={customerEmail} initialName={[customerFirstName, customerName].filter(Boolean).join(" ")} />
               </section>
             )}
-            <section className="commerce-section commerce-contact">
+            {(!preparedMode || !prepared.data?.started) && <section className="commerce-section commerce-contact">
               <div className="commerce-section-heading">
                 <h2 className="commerce-section-title">{t("contactDetails")}</h2>
                 {compactContactEligible && detailsInitializedScope === detailsScope && <button
                   ref={detailsEditRef} type="button" data-edit-checkout-details
                   aria-controls="checkout-contact-fields" aria-expanded={!compactContact}
-                  className="commerce-edit min-h-11 shrink-0" disabled={createOrderMutation.isPending}
+                  className="commerce-edit min-h-11 shrink-0" disabled={submitting}
                   onClick={compactContact ? editContactDetails : finishContactDetails}
                 >{t(compactContact ? "edit" : "done")}</button>}
               </div>
-              {!previewMode && customerSessionStatus === "authenticated" && <div className="mb-5 space-y-3">
+              {!preparedMode && !previewMode && customerSessionStatus === "authenticated" && <div className="mb-5 space-y-3">
                 {customerDataLoading && <p role="status" className="text-sm">{t("checkoutProfileLoading")}</p>}
                 {checkoutProfile.isError && <p role="alert" className="text-sm">{t("checkoutProfileLoadError")} <button type="button" onClick={() => void checkoutProfile.refetch()}>{t("retry")}</button></p>}
                 {savedPaymentMethodsQuery.isError && <p role="alert" className="text-sm">{t("savedCardsLoadError")} <button type="button" onClick={() => void savedPaymentMethodsQuery.refetch()}>{t("retry")}</button></p>}
-                {checkoutDetailsSaved && !showCardSave && <p role="status" className="text-sm text-[var(--text-muted)]">{t("checkoutDetailsSaved")}</p>}
+                {checkoutDetailsSaved && <p role="status" className="text-sm text-[var(--text-muted)]">{t("checkoutDetailsSaved")}</p>}
               </div>}
                 {compactContact && <CheckoutContactSummary name={checkoutProfileInput.name} phone={normalizePhone(customerPhone)} email={customerEmail}
                   delivery={orderType === "delivery"} form={checkoutForm} values={contactValues} />}
-                <form id="checkout-details" ref={contactFormRef} onSubmit={handleDetailsSubmit} onInvalidCapture={event => {
+                <form id="checkout-details" ref={contactFormRef} onSubmit={handleDetailsSubmit}
+                  onChange={previewMode ? () => setCheckedPreviewDraft(null) : undefined}
+                  onInvalidCapture={event => {
+                  if (previewMode) setCheckedPreviewDraft(null);
                   const control = event.target as HTMLInputElement;
                   if (compactContact && control.type !== "checkbox" && contactFieldsRef.current?.contains(control)) {
                     event.preventDefault(); setDetailsEditing(true);
@@ -1799,10 +1947,11 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
                   }
                 }}>
 
-                  <fieldset className="space-y-4" disabled={createOrderMutation.isPending}>
+                  <fieldset className="space-y-4" disabled={submitting || preparedMode && !!prepared.data?.started}>
                   <div id="checkout-contact-fields" ref={contactFieldsRef} hidden={compactContact && !checkoutForm} className={compactContact ? "has-[input[type=checkbox]]:pt-4" : undefined}>
                   {checkoutForm ? (
                     <CheckoutBuilderFields
+                      phoneInvalid={phoneError}
                       collapsed={compactContact}
                       form={checkoutForm}
                       restaurantId={restaurantId}
@@ -1844,14 +1993,17 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
                         }
                       }}
                       onCustomChange={(id, v) => setCustomFieldValues((prev) => ({ ...prev, [id]: v }))}
-                      renderAfterField={(id) => (id === "delivery_city" ? deliveryFeeNotice : null)}
+                      renderAfterField={(id) => id === "customer_phone" && phoneError
+                        ? <p id="checkout-phone-error" role="alert" className="mt-1 text-sm text-red-500">{t("invalidCustomerPhone")}</p>
+                        : id === "delivery_city" ? deliveryFeeNotice : null}
                       countrySelect={(
                         <select
                           value={countryCode}
                           onChange={(e) => handleCountryCodeChange(e.target.value)}
-                          className="px-3 py-3 border border-[var(--divider)] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand bg-[var(--surface)] text-[var(--checkout-input,var(--text))] text-sm min-w-[100px]"
+                          aria-label={t("checkoutCountryCode")}
+                          className={`${checkoutControlClass} commerce-contact-country`}
                         >
-                          {COUNTRY_CODES.map((c) => (
+                          {countryCodes.map((c) => (
                             <option key={c.code} value={c.code}>
                               {c.flag} {c.code}
                             </option>
@@ -1862,17 +2014,17 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
                   ) : (
                     <>
                       <div>
-                        <label className="block text-sm font-medium text-[var(--text-muted)] mb-1">
-                          {paymentDecision.paymentMethod === "pay_now" ? t("catering_name") : t("name")} *
-                        </label>
+                        <CheckoutFieldLabel htmlFor="checkout-full-name" text={paymentDecision.paymentMethod === "pay_now" ? t("catering_name") : t("name")} required />
                         <input
+                          id="checkout-full-name"
                           type="text"
+                          autoComplete="name"
                           value={customerName}
                           onChange={(e) => { setCustomerName(e.target.value); setBillingNameError(false); }}
                           required
                           aria-invalid={billingNameError}
                           aria-describedby={billingNameError ? "checkout-billing-name-error" : undefined}
-                          className="w-full px-4 py-3 border border-[var(--divider)] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand bg-[var(--surface)] text-[var(--checkout-input,var(--text))]"
+                          className={checkoutControlClass}
                           placeholder={paymentDecision.paymentMethod === "pay_now" ? t("checkoutFullNamePlaceholder") : t("yourName")}
                         />
                         {billingNameError && (
@@ -1883,44 +2035,48 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
                       </div>
 
                       <div>
-                        <label className="block text-sm font-medium text-[var(--text-muted)] mb-1">
-                          {t("phone")} {orderType !== "dine_in" && "*"}
-                        </label>
+                        <CheckoutFieldLabel htmlFor="checkout-phone" text={t("phone")} required={orderType !== "dine_in"} />
                         <div className="flex gap-2" dir="ltr">
                           <select
                             value={countryCode}
                             onChange={(e) => handleCountryCodeChange(e.target.value)}
-                            className="px-3 py-3 border border-[var(--divider)] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand bg-[var(--surface)] text-[var(--checkout-input,var(--text))] text-sm min-w-[100px]"
+                            aria-label={t("checkoutCountryCode")}
+                            className={`${checkoutControlClass} commerce-contact-country`}
                           >
-                            {COUNTRY_CODES.map((c) => (
+                            {countryCodes.map((c) => (
                               <option key={c.code} value={c.code}>
                                 {c.flag} {c.code}
                               </option>
                             ))}
                           </select>
                           <input
+                            id="checkout-phone"
                             type="tel"
                             value={customerPhone}
                             onChange={(e) => handleCustomerPhoneChange(e.target.value)}
                             required={orderType !== "dine_in"}
-                            className="min-w-0 flex-1 px-4 py-3 border border-[var(--divider)] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand bg-[var(--surface)] text-[var(--checkout-input,var(--text))]"
-                            placeholder="50-123-4567"
+                            className={`${checkoutControlClass} flex-1`}
+                            placeholder="50-234-5678"
+                            autoComplete="tel-national"
+                            aria-invalid={phoneError}
+                            aria-describedby={phoneError ? "checkout-phone-error" : undefined}
                           />
                         </div>
+                        {phoneError && <p id="checkout-phone-error" role="alert" className="mt-1 text-sm text-red-500">{t("invalidCustomerPhone")}</p>}
                         <p className="text-xs text-[var(--text-muted)] mt-1">
                           {orderType === "dine_in" ? t("phoneOptional") : otpRequired ? t("verifyPhoneDescription") : null}
                         </p>
                       </div>
 
                       <div>
-                        <label className="block text-sm font-medium text-[var(--text-muted)] mb-1">
-                          {t("email")}
-                        </label>
+                        <CheckoutFieldLabel htmlFor="checkout-email" text={t("email")} />
                         <input
+                          id="checkout-email"
                           type="email"
+                          autoComplete="email"
                           value={customerEmail}
                           onChange={(e) => setCustomerEmail(e.target.value)}
-                          className="w-full px-4 py-3 border border-[var(--divider)] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand bg-[var(--surface)] text-[var(--checkout-input,var(--text))]"
+                          className={checkoutControlClass}
                           placeholder="you@example.com"
                           dir="ltr"
                         />
@@ -1930,95 +2086,83 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
                       {orderType === "delivery" && (
                         <>
                           {!addressInSummary && <>
-                          {/* City comes first — it gates the rest of the address
-                              fields. The address, floor and notes only appear once
-                              the customer has picked a city. */}
-                          <div>
-                            <label className="block text-sm font-medium text-[var(--text-muted)] mb-1">
-                              {t("deliveryCity")} *
-                            </label>
-                            {deliveryCities.length > 0 && !autocompleteEnabled ? (
-                              <select
-                                value={deliveryCity}
-                                onChange={(e) => editCity(e.target.value)}
-                                required
-                                className="w-full px-4 py-3 border border-[var(--divider)] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand bg-[var(--surface)] text-[var(--checkout-input,var(--text))]"
-                              >
-                                <option value="" disabled>{t("chooseCity") || "Choisir une ville"}</option>
-                                {deliveryCities.map((city) => (
-                                  <option key={city} value={city}>{city}</option>
-                                ))}
-                              </select>
-                            ) : (
-                              <input
-                                type="text"
-                                value={deliveryCity}
-                                onChange={(e) => editCity(e.target.value)}
-                                required
-                                className="w-full px-4 py-3 border border-[var(--divider)] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand bg-[var(--surface)] text-[var(--checkout-input,var(--text))]"
-                                placeholder={t("cityPlaceholder")}
-                              />
-                            )}
-                          </div>
+                            <div>
+                              <CheckoutFieldLabel htmlFor="checkout-city" text={t("deliveryCity")} required />
+                              {deliveryCities.length > 0 && !autocompleteEnabled ? (
+                                <select
+                                  id="checkout-city"
+                                  value={deliveryCity}
+                                  onChange={(e) => editCity(e.target.value)}
+                                  required
+                                  className={checkoutControlClass}
+                                >
+                                  <option value="" disabled>{t("chooseCity") || "Choisir une ville"}</option>
+                                  {deliveryCities.map((city) => (
+                                    <option key={city} value={city}>{city}</option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <input
+                                  type="text"
+                                  id="checkout-city"
+                                  value={deliveryCity}
+                                  onChange={(e) => editCity(e.target.value)}
+                                  required
+                                  className={checkoutControlClass}
+                                  placeholder={t("cityPlaceholder")}
+                                />
+                              )}
+                            </div>
 
-                          {/* Fee shown right after the city, before the address fields. */}
-                          {deliveryFeeNotice}
+                            {/* Fee shown right after the city, before the address fields. */}
+                            {deliveryFeeNotice}
                           </>}
 
-                          {(autocompleteEnabled || deliveryCity.trim()) && (
-                            <>
-                              {!addressInSummary && <div>
-                                <label className="block text-sm font-medium text-[var(--text-muted)] mb-1">
-                                  {t("deliveryAddress")} *
-                                </label>
-                                <DeliveryAddressAutocomplete
-                                  restaurantId={restaurantId} enabled={autocompleteEnabled} value={deliveryAddress}
-                                  label={t("deliveryAddress")} required placeholder={t("fullAddress")}
-                                  selectionToken={addressSelection?.token} selectionCity={addressSelection?.city} onChange={editAddress} onSelect={selectAddress}
-                                />
-                              </div>}
-                              <div>
-                                <label htmlFor="checkout-floor" className="block text-sm font-medium text-[var(--text-muted)] mb-1">
-                                  {t("floor")}
-                                </label>
-                                <input
-                                  id="checkout-floor" type="text"
-                                  value={deliveryFloor}
-                                  onChange={(e) => setDeliveryFloor(e.target.value)}
-                                  className="w-full px-4 py-3 border border-[var(--divider)] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand bg-[var(--surface)] text-[var(--checkout-input,var(--text))]"
-                                  placeholder={t("floorPlaceholder")}
-                                />
-                              </div>
-                              <div>
-                                <label className="block text-sm font-medium text-[var(--text-muted)] mb-1" htmlFor="checkout-apartment">{t("apartment")}</label>
-                                <input id="checkout-apartment" type="text" value={deliveryApt} onChange={event => setDeliveryApt(event.target.value)} className="w-full px-4 py-3 border border-[var(--divider)] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand bg-[var(--surface)] text-[var(--checkout-input,var(--text))]" />
-                              </div>
-                              <div>
-                                <label htmlFor="checkout-entry-code" className="block text-sm font-medium text-[var(--text-muted)] mb-1">
-                                  {t("deliveryEntryCode")}
-                                </label>
-                                <input
-                                  id="checkout-entry-code" type="text"
-                                  value={deliveryEntryCode}
-                                  onChange={(e) => setDeliveryEntryCode(e.target.value)}
-                                  className="w-full px-4 py-3 border border-[var(--divider)] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand bg-[var(--surface)] text-[var(--checkout-input,var(--text))]"
-                                  placeholder={t("entryCodePlaceholder")}
-                                />
-                              </div>
-                              <div>
-                                <label htmlFor="checkout-delivery-notes" className="block text-sm font-medium text-[var(--text-muted)] mb-1">
-                                  {t("deliveryNotes")}
-                                </label>
-                                <input
-                                  id="checkout-delivery-notes" type="text"
-                                  value={deliveryNotes}
-                                  onChange={(e) => setDeliveryNotes(e.target.value)}
-                                  className="w-full px-4 py-3 border border-[var(--divider)] rounded-xl focus:outline-none focus:ring-2 focus:ring-brand bg-[var(--surface)] text-[var(--checkout-input,var(--text))]"
-                                  placeholder={t("deliveryNotesPlaceholder")}
-                                />
-                              </div>
-                            </>
-                          )}
+                          {!addressInSummary && <div>
+                            <CheckoutFieldLabel htmlFor="checkout-street" text={t("deliveryAddress")} required />
+                            <DeliveryAddressAutocomplete
+                              restaurantId={restaurantId} enabled={autocompleteEnabled} value={deliveryAddress}
+                              inputId="checkout-street" className={checkoutControlClass}
+                              label={t("deliveryAddress")} required placeholder={t("fullAddress")}
+                              selectionToken={addressSelection?.token} selectionCity={addressSelection?.city} onChange={editAddress} onSelect={selectAddress}
+                            />
+                          </div>}
+                          <div className="grid gap-3 min-[420px]:grid-cols-2">
+                            <div>
+                              <CheckoutFieldLabel htmlFor="checkout-floor" text={t("floor")} />
+                              <input
+                                id="checkout-floor" type="text"
+                                value={deliveryFloor}
+                                onChange={(e) => setDeliveryFloor(e.target.value)}
+                                className={checkoutControlClass}
+                                placeholder={t("floorPlaceholder")}
+                              />
+                            </div>
+                            <div>
+                              <CheckoutFieldLabel htmlFor="checkout-apartment" text={t("apartment")} />
+                              <input id="checkout-apartment" type="text" value={deliveryApt} onChange={event => setDeliveryApt(event.target.value)} className={checkoutControlClass} />
+                            </div>
+                          </div>
+                          <div>
+                            <CheckoutFieldLabel htmlFor="checkout-entry-code" text={t("deliveryEntryCode")} />
+                            <input
+                              id="checkout-entry-code" type="text"
+                              value={deliveryEntryCode}
+                              onChange={(e) => setDeliveryEntryCode(e.target.value)}
+                              className={checkoutControlClass}
+                              placeholder={t("entryCodePlaceholder")}
+                            />
+                          </div>
+                          <div>
+                            <CheckoutFieldLabel htmlFor="checkout-delivery-notes" text={t("deliveryNotes")} />
+                            <input
+                              id="checkout-delivery-notes" type="text"
+                              value={deliveryNotes}
+                              onChange={(e) => setDeliveryNotes(e.target.value)}
+                              className={checkoutControlClass}
+                              placeholder={t("deliveryNotesPlaceholder")}
+                            />
+                          </div>
                         </>
                       )}
                     </>
@@ -2028,9 +2172,8 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
                   {compactContactEligible && detailsEditing && <button type="button" className="commerce-secondary" data-finish-checkout-details onClick={finishContactDetails}>{t("done")}</button>}
 
                   {!zoneScheduled && requiresCalendar && (restaurant?.batchFulfillmentEnabled ? batchError : schedulingError) && <p role="alert" className="text-sm text-red-600">{websiteCopy.scheduleError} <button type="button" className="underline" onClick={() => setCalendarRetry(value => value + 1)}>{websiteCopy.retry}</button></p>}
-                  {/* Scheduling — pickup and delivery, when restaurant enables it (not in
-                      batch mode, and never on a tour: the round's day is the day). */}
-                  {zoneCalendar && deliveryResult && <DeliverySchedulePanel result={deliveryResult} selection={scheduledFor && selectedSlot ? {scheduledFor,selectedSlot} : null} onChange={intent=>{setScheduledFor(intent.scheduledFor);setSelectedSlot(intent.selectedSlot);}} onPickup={restaurant?.pickupEnabled ? ()=>handleOrderDetailsConfirm("pickup",null) : undefined} />}
+                  {}
+                  {zoneCalendar && deliveryResult && <DeliverySchedulePanel currency={currency} result={deliveryResult} selection={scheduledFor && selectedSlot ? {scheduledFor,selectedSlot} : null} onChange={intent=>{setScheduledFor(intent.scheduledFor);setSelectedSlot(intent.selectedSlot);}} onPickup={!catalogueMode && restaurant?.pickupEnabled ? ()=>handleOrderDetailsConfirm("pickup",null) : undefined} />}
                   {slotSelectable && !zoneScheduled && (
                     // The collapsed summary is for a schedule the customer
                     // chose. When the cart's preparation time forced one, we
@@ -2106,60 +2249,23 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
 
                         {(isScheduled || slotRequired) && (
                           <div className="space-y-4">
-                            {schedulingLoading ? (
+                            {schedulingLoading && !schedulingConfig ? (
                               <p className="text-center text-sm text-[var(--text-muted)] py-4">
                                 {t("loadingAvailableSlots")}
                               </p>
-                            ) : schedulingConfig && Object.keys(schedulingConfig.slotsByDate).length > 0 ? (
+                            ) : schedulingConfig && Object.values(schedulingConfig.slotsByDate).some(slots => slots.length > 0) ? (
                               <>
-                                <div>
-                                  <p className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)] mb-2">
-                                    {t("day")}
-                                  </p>
-                                  <div className="flex flex-wrap gap-2">
-                                    {Object.keys(schedulingConfig.slotsByDate).sort().map((date) => (
-                                      <button
-                                        type="button"
-                                        key={date}
-                                        onClick={() => { setScheduledFor(date); setSelectedSlot(null); }}
-                                        className={`px-4 py-2 rounded-xl text-sm font-medium border transition ${
-                                          scheduledFor === date
-                                            ? "bg-brand text-white border-brand"
-                                            : "bg-[var(--surface)] border-[var(--divider)] text-[var(--text)] hover:border-brand"
-                                        }`}
-                                      >
-                                        {formatDateLabel(date, locale)}
-                                      </button>
-                                    ))}
-                                  </div>
-                                </div>
-                                {scheduledFor && (
-                                  <div>
-                                    <p className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)] mb-2">
-                                      {t("time")}
-                                    </p>
-                                    {(schedulingConfig.slotsByDate[scheduledFor] ?? []).length === 0 ? (
-                                      <p className="text-sm text-[var(--text-muted)]">{t("noSlotsThisDay")}</p>
-                                    ) : (
-                                      <div className="flex flex-wrap gap-2">
-                                        {(schedulingConfig.slotsByDate[scheduledFor] ?? []).map((slot) => (
-                                          <button
-                                            type="button"
-                                            key={slot.start}
-                                            onClick={() => setSelectedSlot(slot)}
-                                            className={`px-4 py-2 rounded-xl text-sm font-medium border transition ${
-                                              selectedSlot?.start === slot.start
-                                                ? "bg-brand text-white border-brand"
-                                                : "bg-[var(--surface)] border-[var(--divider)] text-[var(--text)] hover:border-brand"
-                                            }`}
-                                          >
-                                            {slot.start} – {slot.end}
-                                          </button>
-                                        ))}
-                                      </div>
-                                    )}
-                                  </div>
-                                )}
+                                <CheckoutScheduleCalendar
+                                  slotsByDate={schedulingConfig.slotsByDate}
+                                  selectedDate={scheduledFor}
+                                  selectedSlot={selectedSlot}
+                                  onDateChange={date => {
+                                    if (date === scheduledFor) return;
+                                    setScheduledFor(date);
+                                    setSelectedSlot(null);
+                                  }}
+                                  onSlotChange={setSelectedSlot}
+                                />
                                 {slotMissing && (
                                   <p className="text-xs text-amber-600">
                                     {t("selectDateAndSlot")}
@@ -2177,9 +2283,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
                     )
                   )}
 
-                  {tourExpiredNotice}
-
-                  {autocomplete.isError && orderType === "delivery" && <p role="alert" className="text-sm text-red-500">{websiteCopy.failure}</p>}
+                  {autocomplete.isError && orderType === "delivery" && <p role="alert" className="text-sm text-red-500">{websiteCopy.failure} <button type="button" className="underline" onClick={() => void autocomplete.refetch()}>{t('tryAgain')}</button></p>}
                   {addressSelectionError && (
                     <p className="text-sm text-red-500 text-center">{t("selectVerifiedAddress")}</p>
                   )}
@@ -2276,28 +2380,33 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
                 </div>
               </div>
           )}
-            </section>
+              {checkoutPreferences}
+            </section>}
 
+            {eventConfig&&!prepared.data?.started&&<EventCheckoutFields config={eventConfig} value={eventAnswers} onChange={setEventAnswers} locale={locale} disabled={submitting}/>}
             <section className="commerce-section commerce-payment space-y-6">
+                {eventHasHold&&<div className="space-y-3"><p className="font-semibold">{eventHoldNow?eventOrderCopy[locale].hold:eventOrderCopy[locale].holdLater}: {money(eventHoldMinor/100)}</p><p className="commerce-muted text-sm">{eventOrderCopy[locale].holdHint}</p>{eventConfig?.hold?.status==='declined'&&<p role="alert">{eventOrderCopy[locale].holdDeclined}</p>}{eventHoldNow&&<label className="flex items-start gap-3 text-sm"><input type="checkbox" className="mt-1" checked={eventHoldAccepted} onChange={e=>setEventHoldAccepted(e.target.checked)} disabled={submitting}/>{eventOrderCopy[locale].holdConsent.replace('{amount}',money(eventHoldMinor/100))}</label>}</div>}
+
+                {eventConfig&&<div className="space-y-2"><p className="font-semibold">{eventOrderCopy[locale].payNow}: {money(eventDueNow)}</p><p>{eventOrderCopy[locale].remaining}: {money(Math.max(0,eventRemaining-eventDueNow))}</p>{eventConfig.balance_due_date&&<p>{eventOrderCopy[locale].balanceDue}: {formatDateLabel(eventConfig.balance_due_date,locale)}</p>}{eventInvalid&&<p role="status" className="text-sm">{eventOrderCopy[locale].requiredError}</p>}</div>}
                 <div className="commerce-payment-heading">
                   <h2 className="commerce-section-title">{t("commercePayment")}</h2>
-                  <p className="commerce-muted mt-4">{t(!checkoutRequiresPrepayment ? "payLater" : paymentChoice === "cash" ? "cash" : "creditCard")}</p>
+                  {(!checkoutRequiresPrepayment || preparedMode || paymentChoice === "cash") && (
+                    <p className="commerce-muted mt-2">{eventConfig?.payment_mode==="none" ? eventOrderCopy[locale].none : t(!checkoutRequiresPrepayment ? "payLater" : paymentChoice === "cash" ? "cash" : "creditCard")}</p>
+                  )}
                 </div>
 
+                {preparedMode && eventConfig?.payment_mode!=="none" && <p className="commerce-muted">{t("preparedCheckoutSecure")}</p>}
+                {preparedMode && preparedQuote && <p role="status" className="commerce-notice text-sm">{t("preparedCheckoutQuoteReady")}</p>}
+                {preparedMode && prepared.mutation.isError && <p role="alert" className="text-sm text-[var(--error)]">{t(prepared.errorStage === "quote" ? "preparedCheckoutQuoteError" : "preparedCheckoutPaymentError")}</p>}
                 {/* By-weight acknowledgment. Some items are priced by weight, so
                     the total above is an estimate. A hold (estimate + buffer) is
                     placed and the final charge reflects the actual weight. */}
-                {hasByWeightLines && (
-                  <div className="flex items-start gap-3 p-4 bg-amber-50 border border-amber-200 rounded-xl">
-                    <span className="text-xl">⚖️</span>
-                    <div className="flex-1">
-                      <p className="text-sm font-semibold text-amber-800">{t("byWeightHoldTitle")}</p>
-                      <p className="text-sm text-amber-700">{t("byWeightHoldHelp")}</p>
-                    </div>
-                  </div>
+                {hasByWeightLines && !requiresWeightHold && (
+                  <div className="commerce-notice text-sm"><p className="font-semibold">{t("byWeightHoldTitle")}</p><p>{t("byWeightActualHelp")}</p></div>
                 )}
 
-                {checkoutRequiresPrepayment && paymentChoice === "card" && (
+                {loyalty.controls}
+                {!preparedMode && checkoutRequiresPrepayment && paymentChoice === "card" && (
                   <CheckoutPaymentCard
                     methods={customerSessionStatus === "authenticated" ? savedPaymentMethods : []}
                     selectedId={selectedPaymentMethodId}
@@ -2309,16 +2418,29 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
                     onRemove={(id) => revokeSavedMethodMutation.mutate(id)}
                     removing={revokeSavedMethodMutation.isPending}
                     removalError={revokeSavedMethodMutation.isError}
-                    disabled={previewMode || createOrderMutation.isPending}
-                    accountSection={accountEnrollment}
-                    preferencesSection={checkoutPreferences}
+                    disabled={previewMode || submitting}
+                    saveConsent={!previewMode && orderType !== "dine_in" && canSaveNewCard ? {
+                      checked: saveCard,
+                      onChange: value => { setSaveCard(value); if (!value) setCardSaveUnavailable(false); },
+                      hosted: cardSavingUsesVerifonePage,
+                      disabled: customerDataLoading || paymentCapabilities.isLoading,
+                    } : undefined}
+                    wallets={<CheckoutWalletButtons wallets={walletCapabilities} disabled={submitting || checkoutBlocked || customerDataLoading ||
+                      sendOtpMutation.isPending || verifyOtpMutation.isPending} onPay={handleWalletPay} />}
                   >
-                    {!previewMode && customerSessionStatus === "authenticated" && selectedPaymentMethodId === null && saveCard && directCardCapability && (
-                      <VerifoneCardCapture ref={cardCaptureRef} restaurantId={restaurantId} disabled={createOrderMutation.isPending} />
-                    )}
+                    {cardFlowUnavailable ? (
+                      <p role="alert" className="commerce-notice text-sm">{t("paymentServiceUnavailable")}{" "}
+                        <button type="button" className="commerce-edit" onClick={() => void paymentCapabilities.refetch()}>{t("tryAgain")}</button>
+                      </p>
+                    ) : usesNewCardFlow && paymentCapabilities.isLoading ? (
+                      <p role="status" className="commerce-muted text-sm">{t("loadingCardPaymentFlow")}</p>
+                    ) : showDirectCard ? (
+                      <VerifoneCardCapture ref={cardCaptureRef} restaurantId={restaurantId} disabled={submitting || revokeSavedMethodMutation.isPending} />
+                    ) : null}
                   </CheckoutPaymentCard>
                 )}
-                {(!checkoutRequiresPrepayment || paymentChoice !== "card") && <>{accountEnrollment}{checkoutPreferences}</>}
+                {walletError && <p role="alert" className="text-sm text-[var(--error)]">{walletError}</p>}
+                {accountEnrollment}
 
                 {/* Cash is a trusted-customer exception to ordinary payment timing.
                     Phone proof is required only when the published OTP policy says so. */}
@@ -2356,6 +2478,10 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
                         </button>
                       </div>
                     ) : null}
+                    {requiresCashGuarantee && <div className="space-y-3 rounded-xl border border-[var(--divider)] p-4">
+                      <p className="font-semibold">{t('cashGuaranteeCheckoutTitle')}</p><p className="text-sm text-[var(--text-muted)]">{t('cashGuaranteeCheckoutHelp').replace('{amount}', money(grandTotal))}</p>
+                      {cashGuaranteeUnavailable ? <p role="alert" className="text-sm text-red-500">{t('cashGuaranteeUnavailable')}</p> : <label className="flex items-start gap-3 text-sm"><input type="checkbox" className="mt-1 size-4" checked={cashGuaranteeAccepted} onChange={event => setCashGuaranteeAccepted(event.target.checked)} /><span>{t('cashGuaranteeConsent').replace('{amount}', money(grandTotal))}</span></label>}
+                    </div>}
                     {cashEligibilityError && (
                       <div className="text-center space-y-2">
                         <p className="text-sm text-red-500">{cashEligibilityError}</p>
@@ -2368,8 +2494,6 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
                 {orderType === 'delivery' && zoneStatus === 'blocked' && (
                   <p className="text-sm text-red-500 text-center">{zoneBlockedMessage}</p>
                 )}
-
-                {tourExpiredNotice}
 
                 {hasBlockedLines && (
                   <div className="flex items-start gap-3 p-4 bg-amber-50 border border-amber-200 rounded-xl">
@@ -2385,7 +2509,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
                 {/* Availability rejections surface through the amber banner + per-line
                     actions above (onError refetches), so only show the raw message for
                     other failures (closed, paused, payment, etc.). */}
-                {createOrderMutation.isError && !hasBlockedLines && !tourExpired && (
+                {(createOrderErrorMessage && !hasBlockedLines) && (
                   <div className="space-y-2 text-center">
                     <p role="alert" className="text-sm text-[var(--error,#ef4444)]">{createOrderErrorMessage}</p>
                     {createOrderNeedsSlot && (
@@ -2421,55 +2545,71 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
           </details>
           {totalsSummary}
           <div ref={cartActionRef} className="commerce-cart-action commerce-confirm-action">
-            <button
-              type="submit"
+            {needsServiceChoice ? (
+              <button type="button" className="commerce-primary" disabled={!checkoutOrderingAvailable}
+                onClick={() => setFulfillmentOpen(true)}>{websiteCopy.chooseMode}</button>
+            ) : <button
+              type={preparedMode && prepared.data?.started ? "button" : "submit"}
+              onClick={preparedMode && prepared.data?.started ? () => prepared.mutation.mutate(eventHoldNow ? {authorize_hold:eventHoldAccepted,expected_hold_amount_minor:eventHoldMinor} : {}) : undefined}
               form="checkout-details"
-              disabled={previewMode || customerDataLoading || sendOtpMutation.isPending || verifyOtpMutation.isPending || createOrderMutation.isPending || checkoutBlocked || (!zoneScheduled && !isTour && !cartIsImmediate && restaurant?.batchFulfillmentEnabled && batchConfig?.enabled && (!batchConfig.orderingOpen || batchConfig.fulfillmentDays.length === 0)) || (orderType === 'delivery' && zoneStatus === 'blocked')}
+              formNoValidate={preparedMode && !!prepared.data?.started}
+              disabled={previewMode ? !previewDraft : preparedMode ? submitting || checkoutBlocked || eventHoldNow&&!eventHoldAccepted : loyalty.blocked || customerDataLoading || cardFlowPending || (checkoutRequiresPrepayment && paymentChoice === "card" && paymentCapabilities.isLoading) || weightHoldUnavailable || cashGuaranteeUnavailable || (requiresCashGuarantee && !cashGuaranteeAccepted) || sendOtpMutation.isPending || verifyOtpMutation.isPending || submitting || checkoutBlocked || ((!zoneScheduled) && !cartIsImmediate && restaurant?.batchFulfillmentEnabled && batchConfig?.enabled && (!batchConfig.orderingOpen || batchConfig.fulfillmentDays.length === 0)) || (orderType === 'delivery' && zoneStatus === 'blocked')}
               className="commerce-primary gap-3 flex-wrap"
             >
-              {createOrderMutation.isPending
+              {previewMode ? t("checkoutPreviewValidate") : submitting
                 ? "..."
-                : <><span>{t(orderType !== "dine_in" && otpRequired && !hasCurrentPhoneProof && !(skipOtpEnabled && devVerifiedPhone === normalizePhone(customerPhone)) ? "verifyPhone" : selectedPaymentMethodId && paymentDecision.paymentRequired ? "orderAndPaySavedCard" : submitLabelKey)}</span><span className="tabular-nums">{money(grandTotal)}</span></>}
-            </button>
+                : <><span>{eventHoldNow ? eventOrderCopy[locale].reserve : eventConfig?.payment_mode === "none" ? eventOrderCopy[locale].confirm : t(preparedMode ? prepared.data?.started ? "preparedCheckoutResume" : preparedDeliveryPending ? "preparedCheckoutCalculate" : "preparedCheckoutPay" : orderType !== "dine_in" && otpRequired && !hasCurrentPhoneProof && !(skipOtpEnabled && devVerifiedPhone === normalizePhone(customerPhone)) ? "verifyPhone" : requiresCashGuarantee ? "confirmCashGuarantee" : requiresWeightHold ? "confirmWeightHold" : selectedPaymentMethodId && paymentDecision.paymentRequired ? "orderAndPaySavedCard" : submitLabelKey)}</span><span className="tabular-nums">{money(requiresWeightHold && weightHoldMinor !== null ? weightHoldMinor / 100 : eventConfig ? eventHoldNow?eventHoldMinor/100:eventDueNow : grandTotal)}</span></>}
+            </button>}
+            {previewMode && previewDraft && checkedPreviewDraft === previewDraft && <p role="status" className="mt-2 text-sm">{t("checkoutPreviewValid")}</p>}
           </div>
         </aside>
       </div>
       <div className="md:hidden" style={{ height: cartActionHeight }} aria-hidden="true" />
       </>}
 
-      {reviewCart && editingLine && cartMatchesRestaurant && !previewMode && <ItemModal
+      {!preparedMode && reviewCart && editingLine && cartMatchesRestaurant && !previewMode && <ItemModal
         item={freshMenu?.items.find(item => item.id === editingLine.item.id) ?? editingLine.item}
         initialLine={editingLine} confirmLabel={t("saveChanges")}
         restaurantName={restaurant?.name ?? ""}
         websiteDesign={normalizeWebsiteOrder(sourceOrderPage?.appearance_overrides.website_order)}
         onClose={() => setEditingLine(null)}
-        onAdd={(item, quantity, note, modifiers, selectedVariantId, selectedVariantName, selectedVariantPrice, selectedVariantNote) => {
-          useCartStore.getState().replaceItem(editingLine.id, { item, quantity, note, modifiers, selectedVariantId, selectedVariantName, selectedVariantPrice, selectedVariantNote });
+        onAdd={(item, quantity, note, modifiers, selectedVariantId, selectedVariantName, selectedVariantPrice, selectedVariantNote, optionSelections) => {
+          useCartStore.getState().replaceItem(editingLine.id, { item, quantity, note, modifiers, selectedVariantId, selectedVariantName, selectedVariantPrice, selectedVariantNote, optionSelections });
         }}
       />}
-      {restaurant && orderType !== "dine_in" && !isTour && <WebsiteFulfillmentDialog
+      {(!preparedMode && restaurant && orderType !== "dine_in") && <WebsiteFulfillmentDialog
+        preview={previewMode}
         accountAccess={!previewMode}
-        open={fulfillmentOpen && checkoutOrderingAvailable} restaurant={restaurant}
-        design={normalizeWebsiteOrder(sourceOrderPage?.appearance_overrides.website_order)}
+        open={fulfillmentOpen && checkoutOrderingAvailable} restaurant={previewMode && previewConfig && restaurant.websiteConfig ? { ...restaurant, websiteConfig: { ...restaurant.websiteConfig, checkoutConfig: previewConfig } } : restaurant}
+        design={sourceOrderDesign}
+        fixedMode={catalogueMode}
+        skipIntro={needsServiceChoice || cartAddressAction}
         selection={{ orderType: orderType === "delivery" ? "delivery" : "pickup", address: deliveryAddress, addressSelection, schedulingIntent: isScheduled && scheduledFor && selectedSlot ? { scheduledFor, selectedSlot } : null }}
         cartItems={fulfillmentItems}
         onClose={() => setFulfillmentOpen(false)}
         onUnavailable={setRestaurant}
         onInfo={() => onContinueShopping ? onContinueShopping(menuHref) : router.push(menuHref)}
         onConfirm={selection => {
-          setDeliveryAddress(selection.address ?? "");
-          setAddressSelection(selection.addressSelection);
-          setDeliveryLatLng(deliveryAddressCoordinates(selection.addressSelection));
-          setDeliveryCity(selection.addressSelection?.city ?? "");
-          useWebsiteOrderStore.getState().select(restaurantId, selection);
-          handleOrderDetailsConfirm(selection.orderType, selection.schedulingIntent ?? null);
+          if (selection.addressSelection) selectAddress(selection.addressSelection);
+          else {
+            setDeliveryAddress(selection.address ?? "");
+            setAddressSelection(undefined); setDeliveryLatLng(null); setDeliveryCity("");
+            setDeliveryFloor(""); setDeliveryApt(""); setDeliveryEntryCode(""); setDeliveryNotes("");
+            lastBuilding.current = null;
+          }
+          const cataloguePage = sourceOrderPage?.slug || pageSlug || "order";
+          useWebsiteOrderStore.getState().select(restaurantId, {
+            ...selection,
+            ...((catalogueMode || needsServiceChoice) && { cataloguePage }),
+          });
+          handleOrderDetailsConfirm(selection.orderType, selection.schedulingIntent ?? null, needsServiceChoice);
+          if (cartAddressRejected) setCalendarRetry(value => value + 1);
           setFulfillmentOpen(false);
         }}
       />}
 
-      {/* Order-type / scheduling editor. Never on a tour: neither is the
-          customer's to change there. */}
-      {restaurant && orderType !== "dine_in" && rules?.canChooseTime && (
+      {}
+      {!preparedMode && restaurant && orderType !== "dine_in" && rules?.canChooseTime && (
         <OrderDetailsModal
           open={orderDetailsOpen && checkoutOrderingAvailable}
           website
