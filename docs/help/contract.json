@@ -4427,7 +4427,7 @@
       ]
     },
     "lib/sentry.ts": {
-      "sha256": "624ff787d1bad1d24c85adba131510d547b14c45ab4087bbd0c55c023003cc54",
+      "sha256": "eb33d515233364f2bf0be478b834ac9124efaa6f17a317307701a0d06e14e50d",
       "features": [
         "shared-runtime"
       ]
