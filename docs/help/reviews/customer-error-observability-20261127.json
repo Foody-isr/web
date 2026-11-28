@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "reviewedAt": "2026-11-27",
+  "documentationRef": "e47645ae0225ea6d32b64f2323a088f41083635f",
+  "files": [
+    {
+      "path": "app/global-error.tsx",
+      "sha256": "596adc47fb6661a2c86924eec565406f675f66b143416cc2c62515b0bd984ca0",
+      "disposition": "no-user-impact",
+      "reason": "The failure screen offers the framework’s generic error response and reports the exception to operations. The documented application procedures and required actions are unchanged."
+    },
+    {
+      "path": "lib/runtime-fetch.ts",
+      "sha256": "9be5ebf1a9bbe84b5614743120a1292d3e1be19145445afefd46b19dfcae074a",
+      "baseSha256": "3fbbcc8e59f7dc0f4a9253339986f206cf088a37914728049a7c3b136a9bc6f9",
+      "features": [
+        "shared-runtime"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "Reports failed guest requests to operations while returning the original response or exception to the existing caller. Sign-in, checkout and other restaurant site procedures keep the same steps."
+    },
+    {
+      "path": "lib/sentry.ts",
+      "sha256": "4ae5099b6001490d1b65ef9a4f570b141ac0ae52ca90dc40bb7c9db1562d9181",
+      "disposition": "no-user-impact",
+      "reason": "Production monitoring sends reviewed exception types, safe stack positions and capped-scope request diagnostics. The existing sign-in, ordering, and staff procedures require no new user actions."
+    },
+    {
+      "path": "lib/server/customer-session.ts",
+      "sha256": "7c36aeeae355cc449e139587a1ca92f1ad195d8132ed47e02e5fe153c425bbbc",
+      "baseSha256": "e83438b1c2455201878548125a696a5b5678e11af7e75d923c49c81db10cf86f",
+      "features": [
+        "shared-runtime"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "The server forwards the validated upstream request identifier for support correlation. This adds diagnostic metadata while retaining the documented customer session and checkout flows."
+    },
+    {
+      "path": "services/api.ts",
+      "sha256": "6cee0d2e89d2070fccafe29659de8e824e246b86dcd3a0bf9f085838faa14496",
+      "baseSha256": "e4a2b7c6a661d0465d5d9f8363a63aedef3b56347a64fd1ecf907b5776002bd9",
+      "features": [
+        "combos",
+        "guest-ordering",
+        "guest-catering",
+        "menu-product-photos",
+        "orders-internal-sumit-checkout",
+        "stancer-cash-guarantee",
+        "orders-events",
+        "customers-loyalty-program",
+        "customers-wallet-studio"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "An invalid API response generates a diagnostic before the existing error is rethrown. The order, payment, and customer account handlers keep their existing feedback and procedures."
+    }
+  ]
+}

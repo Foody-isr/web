@@ -8,6 +8,10 @@ import { normalizeCustomerPhone } from "@/lib/customer-phone";
 import { readOrderLifecycle } from "@/lib/order-lifecycle";
 import { mapCourierTracking } from "@/lib/courier-tracking";
 import { runtimeFetch as fetch, runtimeApiOrigin } from '#foody-runtime-fetch';
+import {
+  commerceProvider, reportCommerceEvent, reportCommercePaymentLink,
+  reportRequestFailure, telemetryRequestId, type CommerceFailure, type CommerceProvider,
+} from '@/lib/sentry';
 import { browserApiOrigin } from '@/lib/api-origin';
 import { confirmationItems } from "@/lib/order-summary";
 import {
@@ -258,7 +262,7 @@ export class ApiError extends Error {
   }
 }
 
-async function handleResponse<T>(res: Response): Promise<T> {
+async function handleResponse<T>(res: Response, commerce?: CommerceFailure): Promise<T> {
   if (!res.ok) {
     const raw = await res.text();
     let message = raw || "API error";
@@ -271,7 +275,31 @@ async function handleResponse<T>(res: Response): Promise<T> {
     }
     throw new ApiError(message, res.status);
   }
-  return res.json() as Promise<T>;
+  try {
+    return await res.json() as T;
+  } catch (error) {
+    if ((error as Error | null)?.name !== 'AbortError') {
+      reportRequestFailure(commerce ? 'checkout' : 'api', 'invalid_response', {
+        requestId: telemetryRequestId(res.headers.get('X-Request-ID')),
+        commerce,
+      });
+    }
+    throw error;
+  }
+}
+
+async function commerceRequest<T>(url: string, options: RequestInit, failure: CommerceFailure) {
+  const response = await fetch(url, options, failure);
+  const data = await handleResponse<T>(response, failure);
+  return { data, requestId: telemetryRequestId(response.headers.get('X-Request-ID')) };
+}
+
+function recordChargeResult(
+  data: { completed?: boolean; declined?: boolean },
+  details: { requestId?: string; provider?: CommerceProvider },
+) {
+  if (data?.declined === true) reportCommerceEvent('payment.declined', details);
+  else if (data?.completed === true) reportCommerceEvent('payment.completed', details);
 }
 
 function authHeaders(): HeadersInit | undefined {
@@ -998,12 +1026,35 @@ export function serializeCustomerOrder(payload: OrderPayload): string {
 
 /** Create one order, persisting a loyalty intent before sending when selected. */
 export async function createOrder(payload: OrderPayload, loyaltyOptions?: {account:number;beforeSend:(wire:string)=>Promise<void>}): Promise<OrderResponse> {
-  const wire = serializeCustomerOrder(payload);
-  if (payload.loyaltyReward && (!loyaltyCheckoutEnabled || !loyaltyOptions)) throw new ApiError("loyalty_checkout_not_available",404);
-  if (payload.loyaltyReward) await loyaltyOptions!.beforeSend(wire);
+  const failure = { event: 'order.create_failed' } as const;
+  let wire: string;
+  try {
+    wire = serializeCustomerOrder(payload);
+    if (payload.loyaltyReward && (!loyaltyCheckoutEnabled || !loyaltyOptions)) throw new ApiError("loyalty_checkout_not_available",404);
+    if (payload.loyaltyReward) await loyaltyOptions!.beforeSend(wire);
+  } catch (error) {
+    reportRequestFailure('checkout', 'client_error', { commerce: failure });
+    throw error;
+  }
   const path=payload.loyaltyReward?"loyalty/checkouts":"orders";
-  const res=await fetch(`${CUSTOMER_API_PREFIX}/${path}?restaurant_id=${payload.restaurantId}`,{method:"POST",headers:{"Content-Type":"application/json",...(payload.loyaltyReward?{"X-Foody-Loyalty-Account":String(loyaltyOptions!.account)}:{})},credentials:"same-origin",body:wire,redirect:"error"});
-  const data = await handleResponse<{ order: any; payment_url?: string; payment_page_unavailable?: boolean; service_mode?: string; direct_card?: boolean; payment_wallet?: VerifoneWallet }>(res);
+  const { data, requestId } = await commerceRequest<{
+    order: any; payment_url?: string; payment_page_unavailable?: boolean;
+    service_mode?: string; direct_card?: boolean; payment_wallet?: VerifoneWallet;
+  }>(`${CUSTOMER_API_PREFIX}/${path}?restaurant_id=${payload.restaurantId}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(payload.loyaltyReward ? { "X-Foody-Loyalty-Account": String(loyaltyOptions!.account) } : {}),
+    },
+    credentials: "same-origin", body: wire, redirect: "error",
+  }, failure);
+  if (data?.order?.id != null) {
+    reportCommerceEvent('order.created', { requestId });
+    const provider = commerceProvider(data.order.payment_method);
+    reportCommercePaymentLink(data.payment_url, { requestId, provider }, data.payment_page_unavailable === true);
+  } else {
+    reportCommerceEvent('order.create_failed', { requestId });
+  }
   const orderStatus =
     (data.order.order_status as OrderStatus) ??
     (data.order.status as OrderStatus) ??
@@ -1190,13 +1241,14 @@ export async function updateGuestOrderDetails(
   input: GuestDetailsInput
 ): Promise<OrderResponse> {
   const query = new URLSearchParams({ restaurant_id: restaurantId });
-  const res = await fetch(`${PUBLIC_PREFIX}/orders/${orderId}/customer-details?${query}`, {
+  const { data, requestId } = await commerceRequest<{ order: any }>(
+    `${PUBLIC_PREFIX}/orders/${orderId}/customer-details?${query}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json", "X-Receipt-Token": token },
     body: JSON.stringify(input),
     cache: "no-store",
-  });
-  const data = await handleResponse<{ order: any }>(res);
+  }, { event: 'order.update_failed' });
+  reportCommerceEvent(data?.order?.id != null ? 'order.updated' : 'order.update_failed', { requestId });
   return {
     ...receiptContact(data.order, token),
     orderId: String(data.order.id),
@@ -1229,6 +1281,7 @@ export async function fetchOrder(
   restaurantId: string,
   token?: string,
   signal?: AbortSignal,
+  options?: { observePaymentFailureReturn: true },
 ): Promise<OrderResponse> {
   const query = new URLSearchParams({ restaurant_id: restaurantId });
   const res = await fetch(`${PUBLIC_PREFIX}/orders/${orderId}?${query}`, {
@@ -1247,6 +1300,14 @@ export async function fetchOrder(
     "pending_review";
   const paymentStatus =
     (data.order.payment_status as PaymentStatus) ?? "unpaid";
+  if (options?.observePaymentFailureReturn && !signal?.aborted &&
+      (paymentStatus === "pending" || paymentStatus === "unpaid") &&
+      data.order.external_metadata?.cash_guarantee?.status !== "authorized") {
+    reportCommerceEvent('payment.return_unconfirmed', {
+      provider: commerceProvider(data.order.payment_method),
+      requestId: telemetryRequestId(res.headers.get('X-Request-ID')),
+    });
+  }
   return {
     ...receiptContact(data.order, token),
     orderId: String(data.order.id),
@@ -1315,8 +1376,9 @@ export type InitPaymentResponse = {
   error?: string;
 };
 
-export async function initPayment(orderId: string, restaurantId: string, receiptToken?: string): Promise<InitPaymentResponse> {
-  const res = await fetch(`${CUSTOMER_API_PREFIX}/orders/${orderId}/payment/init?restaurant_id=${restaurantId}`, {
+export async function initPayment(orderId: string, restaurantId: string, receiptToken?: string, provider?: CommerceProvider): Promise<InitPaymentResponse> {
+  const { data, requestId } = await commerceRequest<{ payment_url?: string; error?: string }>(
+    `${CUSTOMER_API_PREFIX}/orders/${orderId}/payment/init?restaurant_id=${restaurantId}`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -1324,8 +1386,8 @@ export async function initPayment(orderId: string, restaurantId: string, receipt
     },
     credentials: "same-origin",
     body: JSON.stringify({}),
-  });
-  const data = await handleResponse<{ payment_url?: string; error?: string }>(res);
+  }, { event: 'payment_link.create_failed', provider });
+  reportCommercePaymentLink(data?.payment_url, { requestId, provider }, true);
   return {
     paymentUrl: data.payment_url,
     error: data.error,
@@ -1466,11 +1528,14 @@ export async function fetchCardCaptureKey(restaurantId: string): Promise<CardCap
 
 /** Submits ephemeral ciphertext once. Never automatically retry a payment POST. */
 export async function chargeEncryptedCard(orderId: string, restaurantId: string, encrypted: EncryptedCardPayment, receiptToken: string): Promise<{ completed: boolean; declined?: boolean; retryable?: boolean; card_save_unavailable?: boolean }> {
-  const res = await fetch(`${CUSTOMER_API_PREFIX}/orders/${orderId}/payment/encrypted-card?restaurant_id=${encodeURIComponent(restaurantId)}`, {
+  const { data, requestId } = await commerceRequest<{
+    completed: boolean; declined?: boolean; retryable?: boolean; card_save_unavailable?: boolean;
+  }>(`${CUSTOMER_API_PREFIX}/orders/${orderId}/payment/encrypted-card?restaurant_id=${encodeURIComponent(restaurantId)}`, {
     method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-Receipt-Token": receiptToken },
     body: JSON.stringify(encrypted), cache: "no-store", redirect: "error",
-  });
-  return handleResponse(res);
+  }, { event: 'payment.failed', provider: 'verifone' });
+  recordChargeResult(data, { requestId, provider: 'verifone' });
+  return data;
 }
 
 /** Reads the order's payment state without replaying a charge. */
@@ -1494,16 +1559,18 @@ export async function createApplePayMerchantSession(restaurantId: string): Promi
 export async function chargeVerifoneWallet(
   orderId: string, restaurantId: string, receiptToken: string, wallet: VerifoneWallet, payload: object, amountMinor: number,
 ): Promise<{ completed: boolean; declined?: boolean }> {
-  const result = await fetch(`${CUSTOMER_API_PREFIX}/orders/${orderId}/payment/wallet?restaurant_id=${encodeURIComponent(restaurantId)}`, {
+  const { data, requestId } = await commerceRequest<{ completed: boolean; declined?: boolean }>(
+    `${CUSTOMER_API_PREFIX}/orders/${orderId}/payment/wallet?restaurant_id=${encodeURIComponent(restaurantId)}`, {
     method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
     headers: { "Content-Type": "application/json", "X-Receipt-Token": receiptToken },
     body: JSON.stringify({ wallet_type: wallet, wallet_payload: payload, confirmed_amount_minor: amountMinor }),
     signal: AbortSignal.timeout(24_000),
-  });
-  return handleResponse(result);
+  }, { event: 'payment.failed', provider: 'verifone' });
+  recordChargeResult(data, { requestId, provider: 'verifone' });
+  return data;
 }
 
-/** Charges a customer-owned Verifone token server-side. A returned paymentUrl
+/** Charges a customer-owned saved card server-side. A returned paymentUrl
  * is the safe hosted-checkout fallback when the issuer requires card re-entry
  * rather than authorizing a second debit after an ambiguous outcome. */
 export async function chargeSavedPaymentMethod(
@@ -1511,8 +1578,9 @@ export async function chargeSavedPaymentMethod(
   restaurantId: string,
   methodId: number,
   signal?: AbortSignal,
+  provider?: CommerceProvider,
 ): Promise<SavedPaymentChargeResponse> {
-  const res = await fetch(
+  const { data, requestId } = await commerceRequest<{ completed: boolean; declined?: boolean; payment_url?: string }>(
     `${CUSTOMER_API_PREFIX}/orders/${orderId}/payment/saved-method?restaurant_id=${encodeURIComponent(restaurantId)}`,
     {
       method: "POST",
@@ -1523,8 +1591,11 @@ export async function chargeSavedPaymentMethod(
         payment_method_token_id: methodId,
       }),
     },
+    { event: 'payment.failed', provider },
   );
-  const data = await handleResponse<{ completed: boolean; declined?: boolean; payment_url?: string }>(res);
+  const details = { requestId, provider };
+  recordChargeResult(data, details);
+  reportCommercePaymentLink(data?.payment_url, details);
   return { completed: data.completed, declined: data.declined, paymentUrl: data.payment_url };
 }
 
@@ -1553,7 +1624,14 @@ export async function initSessionPayment(
   restaurantId: string,
   req: InitSessionPaymentRequest
 ): Promise<InitSessionPaymentResponse> {
-  const res = await fetch(
+  const { data, requestId } = await commerceRequest<{
+    payment_url?: string;
+    order_ids?: number[];
+    total_amount?: number;
+    tip_amount?: number;
+    mode?: string;
+    error?: string;
+  }>(
     `${PUBLIC_PREFIX}/sessions/${sessionId}/pay?restaurant_id=${restaurantId}`,
     {
       method: "POST",
@@ -1564,16 +1642,10 @@ export async function initSessionPayment(
         split_count: req.splitCount,
         tip_amount: req.tipAmount || 0,
       }),
-    }
+    },
+    { event: 'payment_link.create_failed' },
   );
-  const data = await handleResponse<{
-    payment_url?: string;
-    order_ids?: number[];
-    total_amount?: number;
-    tip_amount?: number;
-    mode?: string;
-    error?: string;
-  }>(res);
+  reportCommercePaymentLink(data?.payment_url, { requestId }, true);
   return {
     paymentUrl: data.payment_url,
     orderIds: data.order_ids,
@@ -2814,15 +2886,25 @@ export async function fetchInternalCheckout(restaurantId: string, orderId: strin
 /** Binds contact details once and resumes the same hosted Sumit payment on retries. */
 export async function payInternalCheckout(restaurantId: string, orderId: string, token: string, details: InternalCheckoutDetails): Promise<string> {
   const query = new URLSearchParams({ restaurant_id: restaurantId });
-  const response = await fetch(`${PUBLIC_PREFIX}/orders/${encodeURIComponent(orderId)}/internal-checkout?${query}`, {
+  const provider = 'sumit';
+  const { data: result, requestId } = await commerceRequest<{ payment_url: string; completed?: boolean }>(
+    `${PUBLIC_PREFIX}/orders/${encodeURIComponent(orderId)}/internal-checkout?${query}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Receipt-Token': token },
     cache: 'no-store', referrerPolicy: 'no-referrer', body: JSON.stringify(details),
-  });
-  const result = await handleResponse<{ payment_url: string; completed?: boolean }>(response);
-  if(result.completed) return `/order/confirmation/${encodeURIComponent(orderId)}?${new URLSearchParams({restaurantId,t:token})}`;
-  const target = new URL(result.payment_url);
-  if (target.protocol !== 'https:' || target.username || target.password || target.port ||
-    !(target.hostname === 'sumit.co.il' || target.hostname.endsWith('.sumit.co.il'))) throw new Error('Invalid payment destination');
+  }, { event: 'payment_link.create_failed', provider });
+  const telemetry = { requestId, provider } as const;
+  if (result.completed) {
+    return `/order/confirmation/${encodeURIComponent(orderId)}?${new URLSearchParams({restaurantId,t:token})}`;
+  }
+  try {
+    const target = new URL(result.payment_url);
+    if (target.protocol !== 'https:' || target.username || target.password || target.port ||
+      !(target.hostname === 'sumit.co.il' || target.hostname.endsWith('.sumit.co.il'))) throw new Error('Invalid payment destination');
+  } catch (error) {
+    reportCommerceEvent('payment_link.create_failed', telemetry);
+    throw error;
+  }
+  reportCommercePaymentLink(result.payment_url, telemetry);
   return result.payment_url;
 }
 

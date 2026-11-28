@@ -6,6 +6,7 @@ import { useWebsiteOrderStore } from "./useWebsiteOrderStore";
 import { CartLine, ComboCartSelection, MenuItem, MenuItemModifier } from "@/lib/types";
 import { lineTotal } from "@/lib/cart";
 import { cartItemQuantityLimit } from "@/lib/cart-availability";
+import { reportCommerceEvent } from "@/lib/sentry";
 
 type CartStore = {
   restaurantId?: string;
@@ -69,7 +70,8 @@ export const useCartStore = create<CartStore>()(
           }
           return { restaurantId, currency };
         }),
-      addItem: (item, quantity, note, modifiers, selectedVariantId, selectedVariantName, selectedVariantPrice, selectedVariantNote, optionSelections, sourceMenuId) =>
+      addItem: (item, quantity, note, modifiers, selectedVariantId, selectedVariantName, selectedVariantPrice, selectedVariantNote, optionSelections, sourceMenuId) => {
+        const previous = get().lines;
         set((state) => {
           const nextQuantity = Math.min(Math.floor(quantity), cartItemQuantityLimit(item, state.lines));
           if (!Number.isFinite(nextQuantity) || nextQuantity <= 0) return {};
@@ -87,8 +89,13 @@ export const useCartStore = create<CartStore>()(
             optionSelections,
           };
           return { lines: [...state.lines, nextLine] };
-        }),
-      addCombo: (comboId, comboName, comboPrice, selections, quantity = 1, orderBatch, sourceMenuId) =>
+        });
+        const lines = get().lines;
+        if (lines === previous) reportCommerceEvent('cart.add_failed');
+        else if (previous.length === 0) reportCommerceEvent('cart.item_added');
+      },
+      addCombo: (comboId, comboName, comboPrice, selections, quantity = 1, orderBatch, sourceMenuId) => {
+        const wasEmpty = get().lines.length === 0;
         set((state) => {
           const n = Math.max(1, Math.floor(quantity) || 1);
           const comboItem: MenuItem = {
@@ -116,7 +123,9 @@ export const useCartStore = create<CartStore>()(
             ...(orderBatch && orderBatch.length > 1 ? { comboOrderBatch: orderBatch } : {}),
           };
           return { lines: [...state.lines, nextLine] };
-        }),
+        });
+        if (wasEmpty) reportCommerceEvent('cart.item_added');
+      },
       updateQuantity: (lineId, quantity) =>
         set((state) => {
           if (!Number.isFinite(quantity)) return {};

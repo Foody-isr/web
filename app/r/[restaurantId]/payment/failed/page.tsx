@@ -9,6 +9,7 @@ import { fetchOrder, fetchRestaurant, initPayment } from "@/services/api";
 import { PaymentReturnFrame } from "@/components/PaymentReturnFrame";
 import { recalledOrderPage } from "@/lib/order-page-context";
 import { guestOrderPayment, openHostedOrderPayment } from "@/lib/payment-return";
+import { commerceProvider } from "@/lib/sentry";
 import type { OrderResponse, Restaurant } from "@/lib/types";
 
 function PaymentFailedLoading() {
@@ -64,7 +65,9 @@ function PaymentFailedContent({ params }: { params: { restaurantId: string } }) 
         if (controller.signal.aborted) return;
         setRestaurantData(restaurant);
         setPageSlug(requestedPage || recalledOrderPage(String(restaurant.id), orderId) || "");
-        const order = await fetchOrder(orderId, String(restaurant.id), token ?? undefined, controller.signal);
+        const order = await fetchOrder(orderId, String(restaurant.id), token ?? undefined, controller.signal, {
+          observePaymentFailureReturn: true,
+        });
         if (controller.signal.aborted) return;
         setOrderData(order);
         setLoading(false);
@@ -97,7 +100,7 @@ function PaymentFailedContent({ params }: { params: { restaurantId: string } }) 
         router.replace(summaryHref);
         return;
       }
-      const data = await initPayment(orderId, String(restaurantData.id), token ?? undefined);
+      const data = await initPayment(orderId, String(restaurantData.id), token ?? undefined, commerceProvider(fresh.paymentMethod));
       if (!data.paymentUrl) throw new Error(t("noPaymentUrl"));
       openHostedOrderPayment(data.paymentUrl, summaryHref);
     } catch (err) {

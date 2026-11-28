@@ -70,6 +70,10 @@ export function browserSafeResponse(response: Response): Response {
   const headers = new Headers({ "Cache-Control": "no-store" });
   const contentType = response.headers.get("content-type");
   if (contentType) headers.set("Content-Type", contentType);
+  const requestId = response.headers.get("X-Request-ID");
+  if (requestId && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(requestId)) {
+    headers.set("X-Request-ID", requestId);
+  }
   return new Response(response.body, { status: response.status, headers });
 }
 
