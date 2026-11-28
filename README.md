@@ -4,8 +4,9 @@
 
 Checkout initializes the phone calling code from the restaurant country (ISO code), independently of the interface language or currency. Explicit country choices survive restaurant refreshes; saved or verified contacts restore their own calling code. Countries and numbering plans come from the pinned libphonenumber metadata.
 
-Checkout enrollment stays inline. Google starts from the provider button; Email
-reveals email/password fields associated with the checkout form, with no nested
+Checkout enrollment stays inline. Google can open the account picker from the
+Foody button using its authorization-code popup. Email reveals email/password
+fields associated with the checkout form, with no nested
 form or account modal. Only the Pay action submits credentials. Creating an
 account and saving entered details are combined with that checkout action; saving
 a card remains a separate unchecked choice, available only when the restaurant
@@ -27,7 +28,7 @@ False goes directly to ordering details with a discreet Sign in link. Selecting
 that link explicitly opens authentication; dismissing it preserves typed details
 and restores focus. Isolated preview renders an inert link. Checkout sign-in, required phone
 verification, saved-address proof and delivery checks retain their rules. The
-Website V3 order-journey editor drafts/previews/publishes this preference; isolated
+Website V3 Fulfillment editor drafts/previews/publishes this preference; isolated
 preview shows the choice without mounting real authentication. The guest decision
 survives reopening the same dialog. Deploy the matching API contract first.
 Standalone email-code sign-in is no longer offered. Address verification and
@@ -171,7 +172,8 @@ Vercel's native Git integration owns deployments:
 - Production is never deployed by a GitHub Actions branch-push workflow.
 - Vercel tracks `develop` as its Production Branch with **Auto-assign Custom Production Domains disabled**. This produces a staged artifact and leaves production on its current deployment.
 - Verify the staged artifact on the development hostname first, then use **Promote** in Vercel or `vercel promote <deployment-id>`. The deployment must already have `target=production`; promoting a Preview deployment would rebuild it.
-- `lib/api-origin.ts` selects the development or production API from the current hostname in both SSR and browser calls. No Google secret is configured in Vercel.
+- `lib/api-origin.ts` selects the development or production API from the current hostname in both SSR and browser calls.
+- Set the server-only `GOOGLE_OAUTH_CLIENT_SECRET` for the same Google web client as `NEXT_PUBLIC_GOOGLE_CLIENT_ID` to enable the checkout Google popup. Authorize the checkout origins in Google Cloud, including development and production. The Web gateway exchanges the code and passes the ID token to the existing guest sign-in API. The Google-rendered button remains available when the secret is absent.
 - Branch-specific Preview variables are now shared Preview variables, and the development domain has no branch binding; Vercel disallows those bindings on its Production Branch.
 - Roll back from Vercel's deployment history if production verification fails.
 
@@ -335,6 +337,12 @@ the sheet, name, description, price, options, selection and action bar through
 ratio and fit. The cover preset restores a compact, rounded sheet with a
 full-width image. Editor previews show the action's active colors while
 preventing cart mutations; public availability and option validation still apply.
+The item sheet starts with the photo and a floating close control, reserving
+close space for products without photos. Name, configured portion, unit price
+and description precede choices; quantity and add stay together in the footer.
+Missing image ratios default to 16:9, while authored ratios, fit and framing stay
+authoritative. The quantity control inherits the item option surface/text roles.
+Admin's Compact presentation action changes geometry without altering its theme.
 
 `nav_layout.header.layout = "restaurant"` uses the shared `SiteHeader` for a
 cover, framed logo, name, hamburger and live restaurant information. The optional
@@ -490,6 +498,62 @@ stop automatic rotation.
 
 The renderer advertises `component_animations: 1`; deploy API → web → admin.
 
+## Campaign home pages
+
+The existing `hero_banner` accepts the opt-in `campaign` layout. Its
+`content.slides` contains up to six panels with `id`, `image_url`, `video_url`,
+`image_alt`, `headline`, `subheadline`, `cta_text`, `cta_link`,
+`background_color`, and optional `image_framing`/`video_framing` using the shared
+desktop/mobile framing contract. Without authored panels, the existing flat hero
+content becomes one panel. Media and action URLs use the existing safe-link
+rules. Panels have rounded corners, symmetric neighboring-panel peeks, native touch
+scrolling, arrows and keyboard navigation. Default desktop height is 570 px;
+mobile panels retain portrait proportions. Existing height, image-fit, typography
+and visibility settings still apply.
+
+The active panel stays centered through first/last wrapping, viewport resizing
+and RTL navigation. Inert visual edge copies preserve the neighboring peeks
+without duplicating interactive content. `card_width_percent` and
+`card_width_percent_mobile` accept 70–100 (defaults 92/90); `card_gap` accepts
+0–64 px. An absent gap keeps 24 px on desktop and 12 px on mobile, while an
+authored gap applies to both. `controls_alignment` accepts left/center/right
+(default center). `show_counter` and `show_playback_control` default to true.
+Manual campaigns may hide both; autoplay always retains the playback control.
+These controls require the optional `campaign_layout_controls: 1` capability.
+
+`settings.autoplay` defaults to false. `slide_duration_seconds` is bounded to
+5–30 seconds (default 10). A visible play/pause button persists the guest's choice
+while browsing panels. Automatic rotation and active-panel video pause on hover,
+keyboard focus, pointer dragging, offscreen content, a hidden browser tab and
+editor mode. Reduced motion keeps them stopped until the guest explicitly plays;
+manual panel navigation remains available. Videos are muted, looping and inline,
+and only the active visible video can play. Editing remains static.
+Deliberate Play releases the current play-button focus and stationary pointer so
+it starts immediately; the next focus or pointer interaction pauses motion again.
+
+`menu_highlights` keeps its grid/carousel layouts and may opt into
+`card_presentation: "campaign"` for rounded media, centered catalogue names,
+descriptions and an image action revealed on hover/focus (always visible on touch
+devices). `mobile_columns` accepts 1 or 2 (default 1); desktop `columns` retains
+its existing bounds. Optional `image_bg_color` and `alternate_image_bg_color`
+accept hex colors or transparent. These settings do not change item eligibility,
+pricing, options, availability or cart rules. Standard cards retain their current
+presentation. The Pink Coffee template renders its existing logo image in black
+without replacing the uploaded source or changing other templates.
+
+The opt-in `title_size`/`headline_size: "display"` tier is 44 px on phones,
+60 px at 1024 px and wider and 70 px at 1536 px and wider. `extrabold` maps to
+weight 800; old typography tiers are preserved. The renderer advertises
+`campaign_hero: 1`, `campaign_products: 1` and `display_typography: 1`. Deploy the
+renderer before enabling the corresponding Admin template and controls; the
+Admin gates these additions without blocking existing sites.
+
+Synthetic regression: build with
+`NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:43261 npm run build`, then run
+`npx playwright test -c playwright.campaign.config.ts` (Chromium/WebKit;
+local Web port 3196 and fake API port 43261). No real orders,
+accounts, payment providers or production tenant data are used.
+
 ## Strict online preorders
 
 The public restaurant `preorders_only` flag maps to `Restaurant.preordersOnly`.
@@ -513,62 +577,7 @@ height and the current header offset, including after typography or viewport cha
 
 ## Delivery address autocomplete
 
-Delivery checkout, the website fulfillment dialog, the chain selector and customer
-corrections share `DeliveryAddressAutocomplete`. Google Places API (New) is called
-only through the Foody server; no Google key or billing counter belongs in this app.
-Deploy the new API contract first and configure its dedicated shared budget ledger
-before enabling the restaurant's published `delivery.address_autocomplete` switch.
-See the API README for activation and the exclusive-billing-account requirement.
-Google calls are production-only (`APP_ENV=production` on the API). Local and
-development browser tests use synthetic responses and spend no Google quota.
-
-Search waits 500 ms after typing stops, with at least three characters. One UUID
-session groups predictions; only a clicked prediction calls `/address-autocomplete/resolve`.
-The server returns the existing signed complete-address selection. Incomplete
-streets/places refine the search and cannot validate delivery. Editing invalidates
-the selection. Aborted/stale requests and double clicks cannot select stale data.
-Google Maps attribution stays visible; predictions are not cached in browser storage.
-
-The mobile fulfillment dialog uses one layout across keyboard opening/dismissal:
-no cover image, persistent service tabs, and a compact sign-in link beside the
-confirmation button. Only the available height follows the visual viewport;
-keyboard detection never hides controls or changes spacing. The field stays in
-place while suggestions scroll independently. Generic address guidance remains
-available to screen readers; loading, errors and Google attribution remain visible.
-Regression: `npx playwright test -c playwright.fulfillment.config.ts` asserts field
-positions through repeated viewport changes, service switching and sign-in.
-
-If the server returns `address_quota_exhausted`, the form stops searching and shows:
-“Le service d’adresses est momentanément indisponible. Contactez le restaurant et
-transmettez-lui ce message : ADR-QUOTA.” English and Hebrew translations are included.
-The form keeps delivery blocked for an unvalidated address. There is no automatic
-paid overage or fallback; the restaurant can handle the customer's report directly.
-Rate limiting has a separate message and no automatic retry.
-
-Country, delivery zones/tours, selection proofs and coordinates remain server-owned.
-The selected address and city carry into checkout without duplicate street fields.
-A Google-validated complete address can omit `lat`/`lng` when the independent map
-provider has no precise building point. Checkout keeps those coordinates absent;
-city-zone validation can still succeed, while geometry and calendar checks that
-need a point remain server-owned. No zero or city-centroid coordinate is invented.
-The chain selector uses the chosen restaurant's policy; changing branches requires
-selection again. Floor/apartment, entry code and delivery notes stay separate.
-
-Isolated browser regression (requires free local ports 18081 and 3194):
-
-```sh
-NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:18081 npm run build
-npx playwright test -c playwright.address.config.ts
-```
-
-The config starts a synthetic server for SSR theme data and intercepts browser API
-calls. It tests Google selection, editing, street refinements and quota exhaustion
-in French and Hebrew, without live provider keys, customer data or real orders.
-
-With the same synthetic build, run
-`npx playwright test -c playwright.customer.config.ts --grep 'customer phone validation'`
-to verify in French and Hebrew that invalid phone input sends neither an order nor
-an OTP request, while valid Israeli and international numbers are sent in E.164.
+The restaurant’s published Google autocomplete setting controls the guest’s address field. Suggestions use server-proxied Google Places. The guest can confirm the house number and city or enter a postal address when search is unavailable. Saving an optional entrance uses a validated map point. Checkout applies the restaurant’s normal coverage, delivery fees and schedule to the chosen address.
 
 ## Checkout layout
 
@@ -593,21 +602,9 @@ button themes. The timing row opens its editor only when scheduling is enabled.
 Confirmation builder previews use the trusted editor draft and isolated sample
 items, without loading the published page or using the guest's saved cart.
 
-## Geoapify delivery tracking maps
+## Delivery tracking map
 
-Deploy the API with migration 238 first. Customer tracking consumes additive
-`routing_provider` / `route_geometry` fields and uses the restaurant-scoped tile
-proxy returned by `/public/delivery/map-config`. The Geoapify key remains on the
-API; no public key or new web environment variable is needed. Road paths use
-`[latitude, longitude]` coordinates. An unavailable ETA is shown as unavailable
-instead of being rounded up to one minute, and map failures retain the delivery
-information. Unconfigured APIs retain the OpenStreetMap basemap and approximate
-tracking behavior.
-
-The receipt-authorized tracking request refreshes once per minute while the page
-is visible; WebSocket updates use the same validated payload parser. API caching
-limits provider calls as GPS moves. Provider attribution remains visible.
-Targeted check: `node --test --import tsx lib/__tests__/courier-tracking.test.ts`.
+Receipt-authorized guest tracking displays Google road geometry on the Google basemap with the visible viewport attribution. The public client receives the route and tenant-scoped tile URL. Google API credentials stay on the server.
 
 ## First saved card (Verifone CST)
 
@@ -676,7 +673,10 @@ Client date hints are omitted so the booking horizon follows restaurant time.
 The address dialog, storefront fulfillment summary and checkout resolve delivery
 through the restaurant-scoped public delivery check, including cart quantities.
 A zone calendar applies even when products are immediately ready. Customer mode
-shows allowed days/windows; automatic mode shows the assigned next window;
+uses the same Date/Time controls and scheduling layout as pickup. Zone weekdays
+filter restaurant-generated delivery slots; the verified fee (including zero)
+is displayed in the order currency beside the selection. Automatic mode shows
+the assigned next window;
 restaurant mode shows the next day with “Time to be confirmed” and no time picker.
 Pickup suggestions switch mode explicitly and use pickup's separate calendar.
 Unresolved addresses, provider errors and empty calendars do not unlock checkout.
@@ -733,17 +733,6 @@ Browser regression checks use a synthetic local API on port 43219:
 `npx playwright test -c playwright.cart.config.ts` (Chromium and WebKit).
 The opt-in development OTP bypass is restricted to local and development hosts,
 so promoting this same artifact cannot expose that control on production domains.
-
-## Delivery map providers
-
-The receipt-authorized courier map supports Google Map Tiles and Geoapify through
-server-side, budgeted endpoints. It refreshes provider selection automatically on
-quota errors and monthly resets; Google geometry/destination data is displayed
-only on a Google basemap. The map includes official Google Maps attribution and
-viewport copyright. No Google credential is shipped to the browser.
-Enable the API's Google delivery rollout only after deploying compatible clients
-and initializing the exclusive shared billing ledger; see server documentation
-`docs/GOOGLE_DELIVERY.md`. Tracking payload tests include Google provenance.
 
 ## Temporary IP test access
 
@@ -895,3 +884,98 @@ Hebrew follows RTL navigation. The cover alone uses the existing per-item framin
 Reopening starts on the cover; cards, availability and checkout are unchanged.
 Deploy API migration 278 before the matching Admin and this renderer.
 Regression: `npx playwright test -c playwright.photos.config.ts`.
+
+
+## Independent order tracking facts
+
+Guest tracking keeps payment separate from food progress. Paying, authorizing,
+partially paying or refunding an order never checks off preparation or handoff.
+The optional `order.lifecycle` v1 is validated for this exact Order ID, with no
+parent or sibling identifiers in the public projection. Known handoff survives
+refund; missing operational history remains unknown. A disabled handoff tracker
+is distinct from unknown historical tracking configuration.
+
+Legacy APIs without the projection retain their status-based path. Once v1 is
+advertised, malformed, unsupported, failed or downgraded reads show unavailable
+status and Retry instead of falling back to unpaid or completed food. A scoped
+HTTP refresh handles order/payment WebSocket events, reconnect, foreground and
+periodic refresh; stale responses and sibling QR events cannot update the order.
+Pending alone preserves the existing Pay now eligibility because it may mean that
+payment is expected before any attempt. It never initiates collection automatically.
+Card authorizations stay protected; actual provider claims and recovery journals
+retain their existing authority.
+Receipt labels recognize canonical pickup and partial-payment states. Ready
+notifications use the current operational facts and the guest's FR/HE/EN locale.
+
+Synthetic regressions: `node --test --import tsx lib/__tests__/order-{timeline,tracking,lifecycle}.test.ts`
+and `npx playwright test -c playwright.lifecycle.config.ts` (mobile RTL included).
+
+
+## Prepared Sumit internal checkout
+
+Compatible API/Admin/Web versions add staff-prepared pickup/delivery baskets:
+`internal_checkout: link` returns a private Foody basket URL, while `card` opens
+Sumit's hosted form in Admin. Both require the active configured Sumit provider;
+creation requires `orders.manage`, and Admin card entry additionally requires
+`payments.manage`. Recipient delivery uses the existing server-resolved zones,
+minimum and retained service date, reviews recalculated fees/discounts/total, and
+compares `expected_total_minor` again before payment. Admin card orders keep the
+staff delivery quote. No PAN/CVV enters a Foody form or API in these flows.
+
+One durable claim binds contacts and the hosted URL; retries resume the same
+page. Uncertain creation blocks another attempt. The order stays pending and
+immutable until provider confirmation; unpaid baskets expire after 24 hours via
+the cancellation/stock-release path. Saved Admin orders expose recovery actions.
+No schema or environment change is needed. See the FR/HE/EN prepared Sumit guide
+in Landing and `docs/help/reviews/sumit-internal-checkout.json`. Release requires an immutable reviewed documentation pin and coordinated
+API-first development verification. Synthetic regression tests replace Sumit;
+provider acceptance is verified separately before production promotion.
+
+## Cash with a Stancer card guarantee
+
+Eligible pickup/delivery checkouts follow the server cash policy: disabled, trusted
+customers, or all customers. If the restaurant opts into a supported guarantee,
+the guest explicitly accepts reservation of the exact displayed total and its
+collection if cash is not received. The hosted Stancer page authorizes the card;
+Foody confirms ordering while payment remains unpaid and cash remains due. Fixed
+prices and service within six days are required. Saved-card sale state cannot
+route a cash reservation through a token debit. The backend verifies the total
+and prevents browser return or background reconciliation from capturing it.
+Deploy API migration 282 before this client and activate only after sandbox
+acceptance. Cash without this opt-in preserves its existing behavior.
+
+### Prepared orders use the existing storefront cart
+
+Private Sumit links redirect to `/order/cart?restaurantId=…&preparedOrderId=…&t=…`
+and continue to the existing `/order/checkout` route. Both use `CheckoutFlow`,
+`OrderThemeBoundary` and the published default order-page appearance, including
+restaurant fonts, colors, logo and checkout fields. Previously issued links keep
+working. Server-owned snapshots are adapted for `CommerceCartItems` without
+writing the personal Zustand cart or accepting current catalog prices.
+Prepared items/date are read-only; account/profile/card-save actions and ordinary
+order creation stay outside this mode. Recipient contact/custom answers bind to
+the existing order. Delivery quotes require explicit total review and are
+invalidated synchronously by an edited address. Resuming an already started
+payment does not collect details again. Order/payment authorization and Sumit
+confirmation retain the existing API rules. Deploy custom-field-capable API first.
+
+## Campaign navigation and product mosaics
+
+The optional `campaign_layout_controls: 1` capability covers the editable carousel
+geometry/controls, per-product image backgrounds and menu icon geometry. Header
+`navigation.hamburger_style`, `hamburger_size` and `hamburger_stroke` preserve the
+standard 24px/1.5 legacy icon when absent. `icons.cart` controls the header icon;
+the order page retains its existing basket dock after adding an item.
+
+Campaign product grids accept `item_image_backgrounds`, keyed by positive public
+catalogue item ID, with hex colours. Item-specific colours follow catalogue
+reordering and fall back to the section's shared/alternating surfaces when reset.
+`content_max_width` (640–1800px) and `row_spacing` (0–100px) complement existing
+columns, mobile columns, framing and content visibility controls. The Pink Coffee
+preset selects up to twelve products, four desktop/two mobile columns, with prices
+and overlay buttons hidden; the actual catalogue item interaction is retained.
+
+
+## Configurable production and delivery intake (local preparation)
+
+Compatible APIs enforce delivery intake deadlines independently of preparation/ready stock. Scheduling and delivery responses may advertise prepared_stock_applied without exposing private quantities. Checkout translates stale-stock/deadline errors and reloads calendars. Available now stays with the first page-selected carte even when the catalogue’s first carte is excluded; an empty selection stays empty. Current catalogue sale modes supersede stale cart snapshots. Synthetic modifier regressions cover a single flavour on a heart cake and the restored immediate section in Chromium/WebKit.

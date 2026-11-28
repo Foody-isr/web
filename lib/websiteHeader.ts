@@ -18,6 +18,9 @@ export type WebsiteHeader = {
   navigation: {
     enabled: boolean;
     mode: "dropdown" | "mega";
+    hamburger_style: "standard" | "staggered";
+    hamburger_size: number;
+    hamburger_stroke: number;
     uppercase: boolean;
     color: string;
     links: HeaderLink[];
@@ -40,7 +43,7 @@ export type WebsiteHeader = {
     link: HeaderTarget;
   };
   icons: { cart: boolean; search: boolean; color: string };
-  fulfillment: { enabled: boolean; background: string };
+  fulfillment: { enabled: boolean; background: string; scroll: "inherit" | "sticky" | "none" };
   restaurant: {
     height: "small" | "medium" | "large";
     show_name: boolean;
@@ -187,6 +190,9 @@ export function normalizeWebsiteHeader(value: unknown): WebsiteHeader {
     navigation: {
       enabled: bool(nav.enabled, true),
       mode: choice(nav.mode, ["dropdown", "mega"] as const, "dropdown"),
+      hamburger_style: choice(nav.hamburger_style, ["standard", "staggered"] as const, "standard"),
+      hamburger_size: range(nav.hamburger_size, 16, 40, 24),
+      hamburger_stroke: range(nav.hamburger_stroke, 1, 4, 1.5),
       uppercase: bool(nav.uppercase, false),
       color: color(nav.color),
       links: links(nav.links),
@@ -226,6 +232,7 @@ export function normalizeWebsiteHeader(value: unknown): WebsiteHeader {
     },
     fulfillment: {
       enabled: bool(fulfillment.enabled, false),
+      scroll: choice(fulfillment.scroll, ["inherit", "sticky", "none"] as const, "inherit"),
       // Keep the legacy wire field empty: fulfillment inherits the Header style.
       background: "",
     },

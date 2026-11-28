@@ -3,18 +3,21 @@ import { FramedImage, FramedBackground } from "./FramedImage";
 import { useResolvedTheme } from "@/lib/themes/useResolvedTheme";
 import {
   resolveSiteColorStyle,
+  resolveSiteMenuColors,
   siteColorReference,
   siteMenuColorReference,
   sectionSiteColorId,
 } from "@/lib/siteColors";
 import {
   Fragment,
+  useCallback,
   useEffect,
   useId,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
+  type MouseEvent,
 } from "react";
 import { deriveItemPortion } from "@/lib/portion";
 import { roleTextStyle, type TypeRoleKey } from "@/lib/themes/typography";
@@ -28,8 +31,10 @@ import { categoryBarStyle } from "@/components/CategoryTabs";
 import { OrderMenuToolbar } from "@/components/OrderMenuToolbar";
 import { useElementHeight } from "@/lib/useStickyChrome";
 import { useOrderCategoryScroll } from "@/lib/useOrderCategoryScroll";
+import { useMobileTabState } from "@/components/mobile-experience/MobileTabPages";
 import type {
   MenuData,
+  MenuGroup,
   MenuItem,
   Restaurant,
   WebsiteSection,
@@ -48,11 +53,15 @@ import {
   weightEstimatePrice,
 } from "@/lib/cart";
 import {
+  websiteOrderBranches,
   websiteOrderMenus,
   websiteItemAvailable,
   websiteOrderCopy,
   type WebsiteOrderDesign,
 } from "@/lib/websiteOrder";
+
+const anchor = (menu: MenuData, groupId?: string) =>
+  `menu-${menu.entryKey}${groupId ? `-${groupId}` : ""}`;
 
 /** The editable storefront catalogue shares existing item/cart behavior and public menu membership. */
 export function WebsiteOrderMenu({
@@ -65,6 +74,9 @@ export function WebsiteOrderMenu({
   onSelectMenu,
   comboSelection,
   comboBottomInset = 0,
+  showBack = false,
+  languageInMenu = false,
+  notice,
 }: {
   menus: MenuData[];
   restaurant?: Restaurant;
@@ -81,6 +93,9 @@ export function WebsiteOrderMenu({
     onRemove: (item: MenuItem) => void;
   };
   comboBottomInset?: number;
+  showBack?: boolean;
+  languageInMenu?: boolean;
+  notice?: React.ReactNode;
 }) {
   const { locale, t, direction } = useI18n();
   const { menuLocale } = useMenuLanguage();
@@ -91,25 +106,44 @@ export function WebsiteOrderMenu({
     config?.customPalette,
     design.colorStyle,
   );
-  const [query, setQuery] = useState("");
-  const [availableOnly, setAvailableOnly] = useState(false);
+  const [query, setQuery] = useMobileTabState("menu-search", "");
+  const [availableOnly, setAvailableOnly] = useMobileTabState("available-menu-items", false);
   const imageAspectRatio = { square: "1", landscape: "4 / 3", wide: "3 / 2", portrait: "3 / 4" }[design.imageRatio];
   const root = useRef<HTMLElement>(null);
   const navigation = useRef<HTMLDivElement>(null);
   const categoryLinks = useRef<HTMLElement>(null);
+  const subgroupLinks = useRef<HTMLElement>(null);
   const tabsId = useId();
   const navigationHeight = useElementHeight(navigation);
   const [activeAnchor, setActiveAnchor] = useState("");
+  const [jump, setJump] = useState<{ id: string } | null>(null);
+  const scrollSelection = useRef<{ id: string; y?: number } | null>(null);
   const entries = useMemo(() => websiteOrderMenus(menus), [menus]);
   const [selectedEntryKey, setSelectedEntryKey] = useState(entries[0]?.entryKey);
   const activeMenu =
     entries.find((menu) => menu.entryKey === (activeEntryKey ?? selectedEntryKey)) ?? entries[0];
-  const visible = useMemo(
-    () => websiteOrderMenus(menus, query, availableOnly).filter(
+  const menu = useMemo(
+    () => websiteOrderMenus(menus, query, availableOnly).find(
       (menu) => menu.entryKey === activeMenu?.entryKey,
     ),
     [menus, query, availableOnly, activeMenu?.entryKey],
   );
+  const allBranches = useMemo(() => websiteOrderBranches(activeMenu?.groups ?? []), [activeMenu]);
+  const branches = useMemo(() => websiteOrderBranches(menu?.groups ?? []), [menu]);
+  const mainLinks = menu ? branches.map(({ group, sections }) => ({
+    group,
+    id: anchor(menu, group.id),
+    subgroups: sections
+      .filter(({ path }) => path.length > 0)
+      .map(({ group: subgroup, path }) => ({ id: anchor(menu, subgroup.id), path })),
+  })) : [];
+  const activeBranch = mainLinks.find(({ id, subgroups }) =>
+    id === activeAnchor || subgroups.some((subgroup) => subgroup.id === activeAnchor),
+  ) ?? mainLinks[0];
+  const subgroupOptions = design.showCategories && !query.trim() ? activeBranch?.subgroups ?? [] : [];
+  const activeSubgroup = subgroupOptions.find(({ id }) => id === activeAnchor)?.id;
+  const subgroupLinkIds = subgroupOptions.map(({ id }) => id).join("|");
+  const hasSubgroups = allBranches.some(({ sections }) => sections.some(({ path }) => path.length));
   const multipleMenus = entries.length > 1;
   useEffect(() => {
     if (activeMenu && activeEntryKey != null && activeMenu.entryKey !== activeEntryKey) {
@@ -121,12 +155,63 @@ export function WebsiteOrderMenu({
     onSelectMenu?.(entryKey);
     setQuery("");
     setActiveAnchor("");
+    scrollSelection.current = null;
   };
+  const jumpToGroup = useCallback((id: string) => {
+    scrollSelection.current = { id };
+    setJump({ id });
+    setActiveAnchor(id);
+  }, []);
+  const followGroupLink = (event: MouseEvent<HTMLAnchorElement>, id: string) => {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (!hasSubgroups) {
+      setActiveAnchor(id);
+      return;
+    }
+    event.preventDefault();
+    const hash = `#${id}`;
+    if (window.location.hash !== hash) window.history.pushState(null, "", hash);
+    jumpToGroup(id);
+  };
+  useEffect(() => {
+    if (!jump) return;
+    const frame = requestAnimationFrame(() => {
+      const target = root.current?.querySelector<HTMLElement>(`#${CSS.escape(jump.id)}`);
+      if (target) {
+        const bar = navigation.current;
+        if (design.stickyCategories && bar) {
+          const offset = (parseFloat(getComputedStyle(bar).top) || 0) + bar.offsetHeight + 23;
+          window.scrollTo({ top: window.scrollY + target.getBoundingClientRect().top - offset, behavior: "instant" });
+        } else {
+          target.scrollIntoView({ block: "start", behavior: "instant" });
+        }
+        scrollSelection.current = { id: jump.id, y: window.scrollY };
+      } else {
+        scrollSelection.current = null;
+      }
+      setJump(null);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [jump, design.stickyCategories]);
+
+  useEffect(() => {
+    if (!activeMenu || !hasSubgroups) return;
+    const restoreAnchor = () => {
+      const hash = window.location.hash.slice(1);
+      const exists = allBranches.some(({ group, sections }) =>
+        anchor(activeMenu, group.id) === hash || sections.some((section) => anchor(activeMenu, section.group.id) === hash),
+      );
+      if (exists) jumpToGroup(hash);
+    };
+    restoreAnchor();
+    window.addEventListener("hashchange", restoreAnchor);
+    return () => window.removeEventListener("hashchange", restoreAnchor);
+  }, [activeMenu, allBranches, hasSubgroups, jumpToGroup]);
   const placements = orderDiscoverySections(sections).map((section) => ({
     section,
     placement: orderDiscoveryPlacement(
       section,
-      visible.flatMap((menu) => menu.groups.map((group) => String(group.id))),
+      menu?.groups.filter(({ items }) => items.length).map(({ id }) => id) ?? [],
     ),
   }));
   const discovery = (
@@ -152,8 +237,6 @@ export function WebsiteOrderMenu({
           desktopGap="regular"
         />
       ));
-  const anchor = (menu: MenuData, groupId?: string) =>
-    `menu-${menu.entryKey}${groupId ? `-${groupId}` : ""}`;
   // Keep this renderer mounted throughout composition. Reveal the next step in
   // the current carte using its real group anchors and measured sticky offset.
   const comboStepKey = comboSelection?.stepKey;
@@ -162,32 +245,30 @@ export function WebsiteOrderMenu({
     if (!comboStepKey || !comboEligibleIds || !activeMenu) return;
     setQuery("");
     setAvailableOnly(false);
-    const group = activeMenu.groups.reduce<(typeof activeMenu.groups)[number] | undefined>((best, candidate) => {
-      const count = (id: string) => activeMenu.items.filter((item) => String(item.groupId) === String(id) && comboEligibleIds.has(item.id)).length;
-      return count(candidate.id) > (best ? count(best.id) : 0) ? candidate : best;
-    }, undefined);
-    if (!group) return;
-    const frame = requestAnimationFrame(() => {
-      document.getElementById(anchor(activeMenu, String(group.id)))?.scrollIntoView({
-        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
-        block: "start",
-      });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [comboStepKey, comboEligibleIds, activeMenu]);
-  const links = visible.flatMap((menu) =>
-    menu.groups.map((group) => ({
-      id: anchor(menu, String(group.id)),
-      name: tField(group, "name", menuLocale),
-    })),
-  );
-  const anchorIds = links.map((link) => link.id).join("|");
+    let bestCount = 0;
+    let bestAnchor: string | undefined;
+    for (const branch of allBranches) {
+      for (const { group } of branch.sections) {
+        const count = group.items.filter((item) => comboEligibleIds.has(item.id)).length;
+        if (count > bestCount) {
+          bestCount = count;
+          bestAnchor = anchor(activeMenu, group.id);
+        }
+      }
+    }
+    if (bestAnchor) jumpToGroup(bestAnchor);
+  }, [comboStepKey, comboEligibleIds, activeMenu, allBranches, setQuery, setAvailableOnly, jumpToGroup]);
+  const anchorIds = mainLinks.flatMap(({ id, subgroups }) => [id, ...subgroups.map((subgroup) => subgroup.id)]).join("|");
   useEffect(() => {
     const targets = Array.from(
       root.current?.querySelectorAll<HTMLElement>("[data-order-anchor]") ?? [],
     );
     let frame = 0;
     const update = () => {
+      const selected = scrollSelection.current;
+      if (selected && targets.some(({ id }) => id === selected.id) &&
+          (selected.y == null || Math.abs(window.scrollY - selected.y) < 2)) return;
+      scrollSelection.current = null;
       const edge = design.stickyCategories
         ? (navigation.current?.getBoundingClientRect().bottom ?? 0) + 24
         : 96;
@@ -211,7 +292,8 @@ export function WebsiteOrderMenu({
       window.removeEventListener("resize", schedule);
     };
   }, [anchorIds, design.stickyCategories, navigationHeight]);
-  useOrderCategoryScroll(categoryLinks, activeAnchor, anchorIds, direction);
+  useOrderCategoryScroll(categoryLinks, activeBranch?.id, anchorIds, direction, true);
+  useOrderCategoryScroll(subgroupLinks, activeSubgroup, subgroupLinkIds, direction, true);
   const colors: Record<string, [string, string]> = {
     default: ["var(--bg-page)", "var(--text)"],
     light: ["#ffffff", "#111111"],
@@ -224,7 +306,12 @@ export function WebsiteOrderMenu({
     ],
   };
   const woltColors = design.colorPreset === "wolt";
-  const sharedStyle = woltColors || !!resolveSiteColorStyle(config?.customPalette, colorStyle);
+  const sharedColorStyle = resolveSiteColorStyle(config?.customPalette, colorStyle);
+  const sharedStyle = woltColors || !!sharedColorStyle;
+  const flatCategories = design.categoryShape === "plain" || design.categoryShape === "underline";
+  const flatActiveText = !woltColors && sharedColorStyle && flatCategories
+    ? resolveSiteMenuColors(sharedColorStyle, false).active_text
+    : undefined;
   const [background, foreground] = colors[colorStyle] || colors.default;
   const backgroundImage =
     design.backgroundKind === "image" && design.backgroundImage
@@ -274,6 +361,32 @@ export function WebsiteOrderMenu({
           textTransform: text.caps ? "uppercase" : "none",
           color,
         };
+  const categoryTitle = (group: MenuGroup) => {
+    if (!design.showCategoryTitles) return null;
+    const name = tField(group, "name", menuLocale);
+    if (design.categoryTitleText.style === "inherit") {
+      return (
+        <CategoryBanner
+          name={name}
+          imageUrl={group.imageUrl}
+          description={group.description}
+          design={group.bannerDesign}
+          focalX={group.focalX}
+          focalY={group.focalY}
+        />
+      );
+    }
+    return (
+      <h3 className="website-order-category-title" style={textStyle(
+        design.categoryTitleText,
+        "categoryTitle",
+        "2rem",
+        sharedStyle ? "var(--site-menu-heading)" : "var(--site-title, var(--text))",
+      )}>
+        {name}
+      </h3>
+    );
+  };
   return (
     <section
       ref={root}
@@ -293,8 +406,8 @@ export function WebsiteOrderMenu({
           "--order-category-gap": `${design.categoryGap}px`,
           "--order-category-spacing": `${design.categorySpacing}px`,
           "--order-category-scroll-offset": design.stickyCategories
-            ? `calc(var(--nav-sticky-h, 0px) + ${navigationHeight}px + 24px)`
-            : "96px",
+            ? `calc(var(--website-order-sticky-top) + ${navigationHeight}px + 24px)`
+            : "max(96px, calc(var(--website-order-sticky-top) + 24px))",
           ...(sharedStyle
             ? {
                 ...siteColorReference(colorStyle),
@@ -353,11 +466,11 @@ export function WebsiteOrderMenu({
                     ? "var(--brand-dark, var(--surface))"
                     : "transparent",
                 "--order-category-active-bg":
-                  ["plain", "underline"].includes(design.categoryShape)
+                  flatCategories
                     ? "transparent"
                     : "var(--text)",
                 "--order-category-active-text":
-                  ["plain", "underline"].includes(design.categoryShape)
+                  flatCategories
                     ? "inherit"
                     : "var(--brand-dark, var(--surface))",
               }),
@@ -394,6 +507,7 @@ export function WebsiteOrderMenu({
         style={
           {
             ...(sharedStyle ? orderNavigationColorVariables() : design.cardStyle === "filled" ? categoryBarStyle(false) : {}),
+            ...(flatActiveText ? { "--site-menu-active-text": flatActiveText } : {}),
             ...(woltColors ? {
               "--order-menu-chrome-surface": "var(--site-menu-bar-background)",
               "--order-menu-control-bg": "#333333",
@@ -441,47 +555,67 @@ export function WebsiteOrderMenu({
             ))}
           </div>
         )}
-        <OrderMenuToolbar
-          backHref={restaurant ? `/r/${encodeURIComponent(restaurant.slug || String(restaurant.id))}` : undefined}
-          restaurantName={restaurant?.name}
-          search={design.showSearch ? { value: query, onChange: setQuery, label: copy.search, placeholder: copy.search } : undefined}
-        />
-        {design.showCategories && (
+        <div className="website-order-navigation-row">
+          <OrderMenuToolbar
+            backHref={restaurant && showBack ? `/r/${encodeURIComponent(restaurant.slug || String(restaurant.id))}` : undefined}
+            hideLanguage={languageInMenu}
+            restaurantName={restaurant?.name}
+            search={design.showSearch ? { value: query, onChange: setQuery, label: copy.search, placeholder: copy.search } : undefined}
+          />
+          {design.showCategories && (
+            <nav
+              ref={categoryLinks}
+              className="order-menu-categories"
+              dir={direction}
+              aria-label={copy.categories}
+              data-caps={design.categoryCaps}
+              data-background={!sharedStyle && design.categoryBackground}
+              style={{
+                ...textStyle(
+                  design.categoryText,
+                  "categoryBar",
+                  "1rem",
+                  "inherit",
+                ),
+                "--order-category-alignment":
+                  design.categoryAlignment === "center"
+                    ? "center"
+                    : design.categoryAlignment === "end"
+                      ? "flex-end"
+                      : "flex-start",
+              } as CSSProperties}
+            >
+              <div className="order-menu-category-links">
+                {mainLinks.map((link) => (
+                  <a
+                    key={link.id}
+                    href={`#${link.id}`}
+                    aria-current={activeBranch?.id === link.id ? "location" : undefined}
+                    onClick={(event) => followGroupLink(event, link.id)}
+                  >
+                    {tField(link.group, "name", menuLocale)}
+                  </a>
+                ))}
+              </div>
+            </nav>
+          )}
+        </div>
+        {menu && activeBranch && subgroupOptions.length > 0 && (
           <nav
-            ref={categoryLinks}
-            className="order-menu-categories"
+            ref={subgroupLinks}
+            className="website-order-subgroups"
             dir={direction}
-            aria-label={copy.categories}
-            data-caps={design.categoryCaps}
-            data-background={!sharedStyle && design.categoryBackground}
-            style={{
-              ...textStyle(
-                design.categoryText,
-                "categoryBar",
-                "1rem",
-                "inherit",
-              ),
-              "--order-category-alignment":
-                design.categoryAlignment === "center"
-                  ? "center"
-                  : design.categoryAlignment === "end"
-                    ? "flex-end"
-                    : "flex-start",
-            } as CSSProperties}
+            aria-label={copy.subcategories.replace("{group}", tField(activeBranch.group, "name", menuLocale))}
           >
-            <div className="order-menu-category-links">
-              {links.map((link) => (
+            <div className="website-order-subgroup-links">
+              {subgroupOptions.map(({ id, path }) => (
                 <a
-                  key={link.id}
-                  href={`#${link.id}`}
-                  aria-current={
-                    (activeAnchor || links[0]?.id) === link.id
-                      ? "location"
-                      : undefined
-                  }
-                  onClick={() => setActiveAnchor(link.id)}
+                  key={id}
+                  href={`#${id}`}
+                  aria-current={id === activeSubgroup ? "location" : undefined}
+                  onClick={(event) => followGroupLink(event, id)}
                 >
-                  {link.name}
+                  {path.map((entry) => tField(entry, "name", menuLocale)).join(" / ")}
                 </a>
               ))}
             </div>
@@ -489,51 +623,40 @@ export function WebsiteOrderMenu({
         )}
       </div>
       <div
+        className="website-order-content"
         id={`${tabsId}-panel`}
         role={multipleMenus ? "tabpanel" : undefined}
         aria-labelledby={multipleMenus ? `${tabsId}-tab-${activeMenu?.entryKey}` : undefined}
         tabIndex={multipleMenus ? 0 : undefined}
       >
-      {visible.length === 0 && (
+      {notice}
+      {!menu && (
         <p className="py-16 text-center">{copy.noResults}</p>
       )}
-      {visible.map((menu) => (
+      {menu && (
         <div
           key={menu.entryKey}
           id={anchor(menu)}
           className="website-order-menu-group"
         >
-          {menu.groups.map((group) => (
+          {branches.map(({ group: parent, sections }) => {
+            const id = anchor(menu, parent.id);
+            const parentTitle = parent.items.length === 0 ? categoryTitle(parent) : null;
+            return (
+              <div key={parent.id} id={id} data-order-anchor className="website-order-branch">
+              {parentTitle && (
+                <header className="website-order-category empty:hidden">{parentTitle}</header>
+              )}
+              {sections.map(({ group }) => (
             <div
               key={group.id}
-              id={anchor(menu, String(group.id))}
-              data-order-anchor
+              id={group.id === parent.id ? undefined : anchor(menu, group.id)}
+              data-order-anchor={group.id !== parent.id ? true : undefined}
               className="website-order-category"
             >
               {discovery(String(group.id), "before")}
-              {design.showCategoryTitles &&
-                (design.categoryTitleText.style === "inherit" ? (
-                  <CategoryBanner
-                    name={tField(group, "name", menuLocale)}
-                    imageUrl={group.imageUrl}
-                    description={group.description}
-                    design={group.bannerDesign}
-                    focalX={group.focalX}
-                    focalY={group.focalY}
-                  />
-                ) : (
-                  <h3
-                    style={textStyle(
-                      design.categoryTitleText,
-                      "categoryTitle",
-                      "2rem",
-                      sharedStyle ? "var(--site-menu-heading)" : "var(--site-title, var(--text))",
-                    )}
-                  >
-                    {tField(group, "name", menuLocale)}
-                  </h3>
-                ))}
-              <div className="website-order-items" data-layout={design.layout}>
+              {categoryTitle(group)}
+              <div className="website-order-items" data-layout={design.layout} data-mobile-layout={!comboSelection && design.mobileItemLayout === "carousel" ? "carousel" : undefined}>
                 {group.items.map((item, itemIndex) => {
                   const price = itemDisplayPriceRange(item);
                   const available = websiteItemAvailable(item);
@@ -662,7 +785,7 @@ export function WebsiteOrderMenu({
                                     | "contain",
                                 }}
                               />
-                              {available && design.itemAction === "cutout" && (
+                              {available && design.itemAction !== "none" && (
                                 <span
                                   className="website-order-item-add"
                                   aria-hidden="true"
@@ -691,9 +814,12 @@ export function WebsiteOrderMenu({
               </div>
               {discovery(String(group.id), "after")}
             </div>
-          ))}
+              ))}
+              </div>
+            );
+          })}
         </div>
-      ))}
+      )}
       </div>
     </section>
   );

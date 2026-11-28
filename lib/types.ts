@@ -1,3 +1,5 @@
+import type { OrderLifecycleV2Read } from './order-lifecycle-v2';
+import type { OrderLifecycleRead } from "./order-lifecycle";
 /** One image placed on a "color-title" category banner. Position is the sticker
  *  CENTER as a percent of the banner box; width is a percent of the banner width. */
 export type BannerSticker = {
@@ -30,6 +32,7 @@ export type BannerDesign = {
 /** A menu group (display container for items within a menu). */
 export type MenuGroup = {
   id: string;
+  parentId?: string;
   name: string;
   description?: string;
   slug?: string;
@@ -91,8 +94,7 @@ export type MenuItem = {
   itemType?: ItemType;
   /** Combo steps (only present when itemType === 'combo'). */
   comboSteps?: ComboStep[];
-  /** Per-item toggle for the "special instructions" field. undefined/null =
-   *  default (shown); false = hidden; true = shown. */
+  /** Shows the item note field when explicitly true. */
   allowNotes?: boolean | null;
   /** Combo only: allow the guest quantity-first flow. Absent = allowed. */
   comboAllowQuantity?: boolean;
@@ -120,6 +122,7 @@ export type CustomerNoteConfig = { enabled: boolean; label: string; placeholder:
 
 /** A single option within an option set. Price is absolute. */
 export type OptionSetOptionType = {
+  sizeId?: number;
   customerNote?: CustomerNoteConfig | null;
   id: number;
   name: string;
@@ -175,6 +178,8 @@ export type MenuItemModifier = {
 /** A reusable modifier set (Square-compatible). */
 /** Visibility and position counts configured for one item, using API field names. */
 export type ModifierSelectionConfig = {
+  /** Descriptive option positions only. Omission preserves required choices. */
+  required?: boolean;
   source: "" | "option" | "modifier";
   source_id: number;
   choices: { id: number; count: number }[];
@@ -240,7 +245,7 @@ export type ComboStep = {
   items: ComboStepItem[];
   /** Per-size pick caps for a group-sourced step. When present the customer
    *  chooses a size per pick within these limits (e.g. up to 4 at 500g, the
-   *  rest 250g). The set of labels also defines which sizes are selectable. */
+   *  rest 250g). The set of catalogue sizes also defines which sizes are selectable. */
   variantRules?: ComboStepVariantRule[];
   /** Default cap on how many times any single item may be picked in this step
    *  (counted across sizes). 0/undefined = unlimited. */
@@ -250,7 +255,8 @@ export type ComboStep = {
 };
 
 export type ComboStepVariantRule = {
-  /** Variant/option name this rule caps (e.g. "500g"). */
+  sizeId?: number;
+  /** Display name or the label used by an older rule. */
   variantLabel: string;
   /** Minimum picks that must use this size. 0 = no minimum. */
   minPicks: number;
@@ -281,53 +287,7 @@ export type ComboStepItem = {
   };
 };
 
-/**
- * A delivery tour: a one-off round to a city outside the restaurant's usual
- * delivery zones, on a given day, served with its own carte.
- *
- * Present on a MenuData only while the tour's ordering window is open. Once the
- * cutoff passes the server simply stops returning the entry, so the tab
- * disappears on its own; the client never has to expire a tour itself.
- */
-export type TourInfo = {
-  id: number;
-  name: string;
-  /** URL slug used in the tour's dedicated link (/r/<rid>/tournee/<slug>).
-   *  Only the dedicated-link endpoint returns it; absent elsewhere. */
-  slug?: string;
-  /** "YYYY-MM-DD" — the day this round is delivered. */
-  deliveryDate: string;
-  /** ISO timestamp. Orders for this tour close at this instant. */
-  cutoffAt: string;
-  /** The only cities this tour delivers to. */
-  cities: string[];
-  deliveryFee: number;
-  /** null = fall back to the restaurant's global minimum. */
-  minOrder: number | null;
-  /** "HH:MM" */
-  deliveryStart?: string;
-  /** "HH:MM" */
-  deliveryEnd?: string;
-  requirePrepayment: boolean;
-};
-
 export type MenuData = {
-  /**
-   * Stable, unique identity of THIS entry within `MenuResponse.menus`.
-   *
-   * `id` is NOT unique in that list. The server returns one entry per open
-   * tour, and two tours routinely share the same carte — the nominal case is a
-   * restaurant keeping a single "tournée" carte and running every round off it
-   * (Raanana Tuesday, Jérusalem Thursday). The same menu id then appears twice,
-   * with different `tour` objects. A carte that is also web-enabled surfaces
-   * both as a plain carte and once per tour.
-   *
-   * A guest tab is therefore a TOUR, not a carte. Key tabs, React lists and
-   * "active carte" state on `entryKey`, never on `id` alone — otherwise the
-   * Jérusalem tab overwrites the Raanana one and that round cannot be ordered.
-   *
-   * Shape: `tour-<tourId>` for a tour entry, `menu-<menuId>` for a plain carte.
-   */
   entryKey: string;
   id: number;
   name: string;
@@ -336,8 +296,8 @@ export type MenuData = {
   /** @deprecated Use groups instead. Kept for backward compat — always mirrors groups. */
   categories: MenuCategory[];
   items: MenuItem[];
-  /** Set when this entry is served by an open delivery tour. */
-  tour?: TourInfo;
+  /** Legacy sales-menu marker. Exclude these entries from the public catalogue. */
+  readonly tour?: { id: number } | null;
 };
 
 export type MenuResponse = {
@@ -362,6 +322,7 @@ export type OptionSelection = {
 };
 
 export type CartLine = {
+  sourceMenuId?: number;
   optionSelections?: OptionSelection[];
   id: string;
   item: MenuItem;
@@ -383,6 +344,7 @@ export type CartLine = {
 };
 
 export type ComboCartSelection = {
+  sizeId?: number;
   stepId: number;
   stepName: string;
   menuItemId: number;
@@ -394,10 +356,15 @@ export type ComboCartSelection = {
   notes?: string;
 };
 
+export type VerifoneWallet = "APPLE_PAY" | "GOOGLE_PAY";
+
 export type OrderPayload = {
+  loyaltyReward?: import("./loyalty-checkout").LoyaltyCheckoutSelection;
   restaurantId: string;
   /** Reviewed authorization ceiling; the API independently validates it. */
   expectedHoldAmountMinor?: number;
+  paymentWallet?: VerifoneWallet;
+  walletAmountMinor?: number;
   tableId?: string;
   sessionId?: string;
   guestId?: string;
@@ -412,6 +379,7 @@ export type OrderPayload = {
   // can message the customer back in their own language.
   customerLocale?: string;
   deliveryAddressToken?: string;
+  addressChoiceObservation?: import('./address-field-observation').AddressChoiceOutcome;
   deliveryAddress?: string;
   deliveryCity?: string;
   deliveryFloor?: string;
@@ -423,6 +391,7 @@ export type OrderPayload = {
   // Answers to checkout-builder custom fields, keyed by field id.
   customFields?: Record<string, string | number | boolean>;
   items: Array<{
+    sourceMenuId?: number;
     itemId: string;
     quantity: number;
     note?: string;
@@ -438,6 +407,8 @@ export type OrderPayload = {
     }>;
   }>;
   paymentMethod: "pay_now" | "pay_later" | "cash" | "cibus";
+  cashGuaranteeAccepted?: boolean;
+  expectedCashGuaranteeAmountMinor?: number;
   paymentRequired?: boolean;
   /** Explicit opt-in to let Verifone create a reusable token. The API never
    * receives raw card data. Requires a signed-in customer. */
@@ -451,6 +422,7 @@ export type OrderPayload = {
   splitByItemIds?: string[];
   // Combo items
   combos?: Array<{
+    sourceMenuId?: number;
     comboItemId?: number;
     selections: Array<{
       stepId: number;
@@ -466,15 +438,7 @@ export type OrderPayload = {
   scheduledFor?: string;              // "YYYY-MM-DD"
   scheduledPickupWindowStart?: string; // "HH:MM"
   scheduledPickupWindowEnd?: string;   // "HH:MM"
-  /**
-   * Set when the cart was built from a delivery tour's carte. The server
-   * resolves the delivery date, the window, the fee and the minimum from the
-   * tour itself, and validates the address against that tour's zone alone.
-   *
-   * Rejections come back as 422 with one of: `tour_not_found`, `tour_closed`,
-   * `tour_address_outside_zone`, `tour_address_unresolved`, `tour_item_mismatch`.
-   */
-  tourId?: number;
+
 };
 
 /**
@@ -492,7 +456,28 @@ export type OrderDeliveryInfo = {
   note?: string; // free-text note from the restaurant owner
 };
 
+export type DeliveryDayPolicy = {
+  mode: 'customer' | 'automatic' | 'restaurant';
+  estimated_windows?: SchedulingTimeSlot[];
+  preparation_pending?: boolean;
+  unavailable_reason?: 'same_day_disabled' | 'same_day_outside_coverage' | 'same_day_unavailable' | 'delivery_order_deadline_passed';
+};
+export type DeliveryCalendar = {
+  delivery_mode: 'customer' | 'automatic' | 'restaurant';
+  prepared_stock_applied?: boolean;
+  delivery_day_policies?: Record<string, DeliveryDayPolicy>;
+  slots_by_date: Record<string, SchedulingTimeSlot[]>;
+  require_prepayment: boolean;
+  lead_time_minutes: number;
+};
 export type OrderResponse = {
+  updatedAt?: string;
+  directCard?: boolean;
+  paymentWallet?: VerifoneWallet;
+ loyaltyCheckoutState?: "open" | "attempted" | "closing" | "closed" | "no_charge" | "settled";
+ loyaltyPaymentUrl?:string;
+  eventConfig?: import("@/services/api").OrderEventConfig;
+  deliveryEstimate?: { date: string; windows: SchedulingTimeSlot[] };
   deliverySlotPending?: boolean;
   deliveryScheduleMode?: "customer" | "automatic" | "restaurant";
   scheduledFor?: string;
@@ -513,14 +498,21 @@ export type OrderResponse = {
   delivery?: OrderDeliveryInfo | null;
   orderStatus: OrderStatus;
   paymentStatus: PaymentStatus;
+  /** Absent/legacy on older APIs; unavailable is never a legacy fallback. */
+  lifecycle?: OrderLifecycleRead;
+  lifecycleV2?: OrderLifecycleV2Read;
   receiptToken?: string;
   paymentUrl?: string;
+  paymentPageUnavailable?: boolean;
   tableCode?: string;
   sessionId?: string;
   serviceMode?: string;
   /** What the customer typed at checkout, so the confirmation page can show it
    *  back to them. Until now none of it survived fetchOrder's mapping, so a
    *  mistyped address or building code was invisible once the order was in. */
+  customerName?: string;
+  customerPhone?: string;
+  customerEmail?: string;
   deliveryAddress?: string;
   deliveryCity?: string;
   deliveryFloor?: string;
@@ -539,10 +531,12 @@ export type OrderStatus =
   | "in_kitchen"
   | "ready"
   | "ready_for_delivery"
+  | "ready_for_pickup"
   | "out_for_delivery"
   | "served"
   | "received" // NEW: Unified dine-in completion status
   | "delivered"
+  | "picked_up"
   | "cancelled"
   | "refunded";
 
@@ -550,6 +544,7 @@ export type PaymentStatus =
   | "unpaid"
   | "pending"
   | "authorized"
+  | "partially_paid"
   | "paid"
   | "refunded";
 
@@ -707,6 +702,9 @@ export type Restaurant = {
    *  on the French exemption from certified cash-register software, which
    *  holds only while every payment is intermediated by a bank. */
   onlinePaymentOnly?: boolean;
+  cashPaymentPolicy?: 'disabled' | 'trusted_only' | 'all';
+  cashCardGuaranteeRequired?: boolean;
+  cashCardGuaranteeSupported?: boolean;
   phone?: string;
   openingHours?: string; // Legacy text format
   openingHoursConfig?: OpeningHoursConfig; // Structured opening hours
@@ -796,6 +794,7 @@ export type CompactNavigationStyle = {
   button_background_color?: string;
 };
 export type NavLayout = {
+  mobile_experience?: import("./mobileExperience").MobileExperience;
   header?: import("./websiteHeader").WebsiteHeader;
   site_mode?: "multi_page" | "single_order";
   links?: Array<{id:string;label:string;page_slug?:string;anchor?:string;url?:string}>;
@@ -1188,7 +1187,7 @@ export type CourierTracking = {
   destLat?: number;
   destLng?: number;
   etaSeconds?: number;
-  routingProvider?: "google" | "geoapify" | "approximate" | "unavailable";
+  routingProvider?: "google" | "approximate" | "unavailable";
   routeGeometry?: { order_id: number; path: [number, number][] }[];
 };
 
@@ -1200,6 +1199,7 @@ export type SchedulingTimeSlot = {
 };
 
 export type SchedulingConfigResponse = {
+  preparedStockApplied?: boolean;
   enabled: boolean;
   slotDurationMinutes: number;
   requirePrepayment: boolean;
@@ -1233,6 +1233,7 @@ export type BatchFulfillmentDayInfo = {
 };
 
 export type BatchCycleSummary = {
+  seriesKey?: string;
   openAt: string;   // ISO 8601 datetime
   cutoffAt: string; // ISO 8601 datetime
   fulfillmentDays: BatchFulfillmentDayInfo[];
@@ -1265,3 +1266,121 @@ export type BatchFulfillmentConfigResponse = {
   immediateAvailable: boolean;
   constrainedBy?: FulfillmentConstraint;
 };
+
+/** Frozen restaurant loyalty rules. Monetary values use integer minor units. */
+/** Optional activities that share the restaurant member's balance and reward threshold. */
+export interface LoyaltyEarningOptions {
+  purchase_bonus?: {units:number;spend_minor:number};
+  products?: { item_id?: number; category_id?: number; units: number }[];
+  products_only?: boolean;
+  double_days?: number;
+  double_from?: string;
+  double_until?: string;
+  welcome?: number;
+  survey?: number;
+  referral?: number;
+  birthday?: number;
+  birthday_gift?: boolean;
+  welcome_gift?: boolean;
+}
+export interface LoyaltyRules {
+  earning?: LoyaltyEarningOptions;
+  mode: "points" | "visits";
+  currency: "ILS" | "EUR" | "USD" | "GBP";
+  spend_step_minor: number;
+  units_per_step: number;
+  minimum_purchase_minor: number;
+  reward_threshold: number;
+  reward_type: "fixed" | "item";
+  reward_amount_minor: number;
+  reward_item_id?: number;
+  reward_variant_id?: number;
+  reward_validity_days: number;
+  terms_version: string;
+}
+export interface LoyaltyProgram {
+  earning_names?: (Record<'en'|'fr'|'he',string>|null)[];
+  id: string;
+  version_id: string;
+  revision: number;
+  enabled: boolean;
+  rules: LoyaltyRules;
+  content: Record<"en" | "fr" | "he", { name: string; terms: string }>;
+  updated_at: string;
+}
+export interface LoyaltyMembership {
+  referral_code?: string;
+  birthday?: string;
+  survey_rating?: number;
+  id: string;
+  program_id: string;
+  status: "active" | "closed";
+  balance: number;
+  revision: number;
+  accepted_terms_version: string;
+  accepted_at: string;
+}
+export interface LoyaltyMembershipSnapshot {
+  program: LoyaltyProgram | null;
+  membership: LoyaltyMembership | null;
+}
+/** Explicit consent to a program snapshot; account identity comes from the session. */
+/** Personal information provided voluntarily on the loyalty page. */
+export interface LoyaltyActivityInput {program_id:string; expected_revision:number; birthday?:string; rating?:number}
+export interface LoyaltyEnrollmentInput {
+  referral_code?: string;
+  program_id: string;
+  expected_revision: number;
+  accepted_terms_version: string;
+  accept_terms: true;
+}
+
+/** Current public catalogue text; reward amounts and product IDs remain frozen. */
+export interface LoyaltyRewardProduct {
+  names: Record<"en" | "fr" | "he", string>;
+  variant_names?: Record<"en" | "fr" | "he", string>;
+  available: boolean;
+}
+export type LoyaltyRewardStatus = "available" | "reserved" | "redeemed" | "revoked" | "expired";
+export type LoyaltyRewardBlockedReason = "" | Exclude<LoyaltyRewardStatus, "available"> | "membership_closed" | "negative_balance" | "currency_changed" | "terms_changed" | "program_paused" | "product_unavailable";
+/** An actual issued right, independent of the progression balance. */
+export interface LoyaltyCustomerReward {
+  id: string;
+  revision: number;
+  status: LoyaltyRewardStatus;
+  rules: LoyaltyRules;
+  product: LoyaltyRewardProduct | null;
+  blocked_reason: LoyaltyRewardBlockedReason;
+  created_at: string;
+  expires_at: string | null;
+  redeemed_at: string | null;
+}
+export interface LoyaltyRewardsPage {
+  membership_id: string | null;
+  program_id: string | null;
+  membership_revision: number;
+  rewards: LoyaltyCustomerReward[];
+  next_cursor: string | null;
+  as_of: string;
+}
+/** Owned Wallet metadata describes issuance, never confirmed installation. */
+export interface LoyaltyWalletCapabilities {
+  membership_id: string;
+  program_id: string;
+  apple: boolean;
+  google: boolean;
+  cards: LoyaltyWalletCard[];
+}
+
+export interface LoyaltyWalletCard {
+  id: string;
+  platform: "apple" | "google";
+  status: "active";
+  updated_at: string;
+  pending: boolean;
+}
+
+export interface LoyaltyWalletAssertion {
+  membership_id: string;
+  program_id: string;
+}

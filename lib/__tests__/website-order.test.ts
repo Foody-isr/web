@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   normalizeWebsiteOrder,
+  websiteOrderBranches,
   websiteOrderMenus,
   websiteItemAvailable,
 } from "../websiteOrder";
@@ -25,6 +26,47 @@ test("category navigation pins by default and preserves an explicit non-sticky c
   }
   assert.equal(normalizeWebsiteOrder({ sticky_categories: false }).stickyCategories, false);
   assert.equal(normalizeWebsiteOrder({ sticky_categories: true }).stickyCategories, true);
+});
+
+test("the order page preserves explicit fulfillment scrolling and defers absent or invalid values", () => {
+  for (const choice of ["inherit", "sticky", "none"]) {
+    assert.equal(normalizeWebsiteOrder({ fulfillment_scroll: choice }).fulfillmentScroll, choice);
+  }
+  for (const value of [undefined, null, "reveal", ["sticky"]]) {
+    assert.equal(normalizeWebsiteOrder({ fulfillment_scroll: value }).fulfillmentScroll, undefined);
+  }
+});
+
+test("the service-first page uses the photo gallery unless its layout was saved explicitly", () => {
+  const legacy = normalizeWebsiteOrder({});
+  assert.equal(legacy.layout, "list");
+  assert.equal(legacy.mobileItemLayout, "inherit");
+  assert.equal(legacy.mobileHeaderLayout, "standard");
+  assert.equal(legacy.fulfillmentPanels, false);
+
+  const newPage = normalizeWebsiteOrder({ choose_before_menu: true });
+  assert.equal(newPage.layout, "gallery");
+  assert.equal(newPage.mobileItemLayout, "carousel");
+  assert.equal(newPage.mobileHeaderLayout, "compact");
+  assert.equal(newPage.fulfillmentPanels, true);
+
+  const existingList = normalizeWebsiteOrder({ choose_before_menu: true, layout: "list" });
+  assert.equal(existingList.mobileItemLayout, "inherit");
+  assert.equal(existingList.itemAction, "none");
+
+  const savedCarousel = normalizeWebsiteOrder({ choose_before_menu: true, layout: "list", mobile_item_layout: "carousel" });
+  assert.equal(savedCarousel.mobileItemLayout, "carousel");
+  assert.equal(savedCarousel.itemAction, "button");
+
+  const customized = normalizeWebsiteOrder({
+    choose_before_menu: true, layout: "list", mobile_item_layout: "inherit", fulfillment_panels: false,
+    mobile_header_layout: "standard", mobile_header_color_style: "style-4",
+  });
+  assert.equal(customized.layout, "list");
+  assert.equal(customized.mobileItemLayout, "inherit");
+  assert.equal(customized.mobileHeaderLayout, "standard");
+  assert.equal(customized.mobileHeaderColorStyle, "style-4");
+  assert.equal(customized.fulfillmentPanels, false);
 });
 
 const menu = (id: number): MenuData =>
@@ -85,6 +127,30 @@ test("the website lists all selected menus and only their public groups", () => 
   assert.equal(websiteOrderMenus(menus, "sold", true).length, 0);
   assert.equal(websiteOrderMenus(menus, "not found").length, 0);
   assert.equal(websiteItemAvailable(menu(1).items[1]), false);
+});
+
+test("empty parents stay as navigation when products match in nested groups", () => {
+  const entry: MenuData = {
+    ...menu(1),
+    groups: [
+      { id: "cans", name: "Cans", parentId: "drinks" },
+      { id: "drinks", name: "Drinks" },
+      { id: "juice", name: "Juice", parentId: "cans" },
+      { id: "orphan", name: "Pastries", parentId: "invisible" },
+      { id: "empty", name: "Empty" },
+    ],
+    items: [
+      { id: "1", name: "Apple soda", price: 8, groupId: "cans", available: false },
+      { id: "2", name: "Apple juice", price: 11, groupId: "juice" },
+      { id: "3", name: "Apple tart", price: 12, groupId: "orphan" },
+    ],
+  };
+  const [projected] = websiteOrderMenus([entry], "apple", true);
+  const branches = websiteOrderBranches(projected.groups);
+  assert.deepEqual(branches.map(({ group }) => group.id), ["drinks", "orphan"]);
+  assert.equal(branches[0].group.items.length, 0);
+  assert.deepEqual(branches[0].sections.map(({ path }) => path.map(({ id }) => id)), [["cans", "juice"]]);
+  assert.deepEqual(branches.flatMap(({ sections }) => sections.flatMap(({ group }) => group.items.map(({ id }) => id))), ["2", "3"]);
 });
 
 test("page-local order controls round-trip through the public page contract", () => {
@@ -443,7 +509,7 @@ test("invalid visual values cannot inject CSS or executable media", () => {
   assert.equal(design.columns, 1);
   assert.equal(design.background, undefined);
   assert.equal(design.backgroundImage, undefined);
-  assert.equal(design.itemAspectRatio, "4/3");
+  assert.equal(design.itemAspectRatio, "16/9");
   assert.equal(design.itemTitleText.style, "inherit");
   assert.equal(normalizeWebsiteOrder({ columns: 200 }).columns, 4);
   for (const url of ["//evil.test", "/\\evil.test", "data:image/svg+xml,bad"])

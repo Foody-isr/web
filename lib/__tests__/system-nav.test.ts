@@ -46,7 +46,7 @@ test("legacy navigation restores built-ins until typed V3 pages are published", 
   assert.equal(withLanding.find((item) => item.key === "home")?.label, "Accueil");
 });
 
-test("legacy table and tournee order intent activates the restored menu", () => {
+test("legacy table order intent activates the restored menu", () => {
   const items = withActiveNavigationItem(
     buildSystemNavItems(restaurantWithPages([]), labels),
     { kind: "order-alias" },
@@ -157,9 +157,15 @@ test("collision contract covers every static restaurant route", () => {
   const routeRoot = resolve(process.cwd(), "app/r/[restaurantId]");
   const segments = readdirSync(routeRoot, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && !entry.name.startsWith("["))
+    .filter((entry) =>
+      readdirSync(resolve(routeRoot, entry.name), { recursive: true, withFileTypes: true }).some(
+        (file) => file.isFile() && /^page\.[jt]sx?$/.test(file.name),
+      ),
+    )
     .map((entry) => entry.name)
     .sort();
   assert.deepEqual(segments, [
+    "account",
     "catering",
     "delivery",
     "order",
@@ -169,8 +175,14 @@ test("collision contract covers every static restaurant route", () => {
     "stories",
     "t",
     "table",
-    "tournee",
   ]);
+});
+
+test("nested loyalty account route preserves single-segment merchant page slugs", () => {
+  const restaurant = restaurantWithPages([page("content", "account", "Account", 0), page("content", "loyalty", "Loyalty", 1)]);
+  const items = buildSystemNavItems(restaurant, labels);
+  assert.equal(items.find(item => item.key === "account")?.href, "/r/moulin-doree/account");
+  assert.equal(items.find(item => item.key === "loyalty")?.href, "/r/moulin-doree/loyalty");
 });
 
 test("unavailable Stories redirects to the canonical commerce alias", () => {

@@ -15,19 +15,19 @@ export type CheckoutPaymentChoice = "card" | "cash";
 type CashPolicyInput = {
   orderType: OrderType;
   onlinePaymentOnly: boolean;
-  tourRequiresPrepayment: boolean;
+  cashPaymentPolicy?: string;
 };
 
 /** Reports whether this checkout may offer the trusted-customer cash path. */
 export function cashPolicyAllows({
   orderType,
   onlinePaymentOnly,
-  tourRequiresPrepayment,
+  cashPaymentPolicy,
 }: CashPolicyInput): boolean {
   return (
     (orderType === "pickup" || orderType === "delivery") &&
     !onlinePaymentOnly &&
-    !tourRequiresPrepayment
+    cashPaymentPolicy !== "disabled"
   );
 }
 
@@ -37,25 +37,28 @@ export function cashSelectionAllowed({
   trusted,
   otpRequired,
   hasCurrentPhoneProof,
+  trustRequired = true,
 }: {
   policyAllows: boolean;
   trusted: boolean;
+  trustRequired?: boolean;
   otpRequired: boolean;
   hasCurrentPhoneProof: boolean;
 }): boolean {
-  return policyAllows && trusted && (!otpRequired || hasCurrentPhoneProof);
+  return policyAllows && (!trustRequired || trusted) && (!otpRequired || hasCurrentPhoneProof);
 }
 
 /** Resolve the public order payment contract from policy plus the guest's choice. */
 export function resolveCheckoutPayment(
   configuredPrepayment: boolean,
   choice: CheckoutPaymentChoice,
+  cashGuaranteeRequired = false,
 ): {
   paymentMethod: OrderPayload["paymentMethod"];
   paymentRequired: boolean;
 } {
   if (choice === "cash") {
-    return { paymentMethod: "cash", paymentRequired: false };
+    return { paymentMethod: "cash", paymentRequired: cashGuaranteeRequired };
   }
   return configuredPrepayment
     ? { paymentMethod: "pay_now", paymentRequired: true }
@@ -63,6 +66,7 @@ export function resolveCheckoutPayment(
 }
 
 type SubmitLabelInput = {
+  savingOnVerifone?: boolean;
   paymentRequired: boolean;
   orderType: OrderType;
   isScheduled: boolean;
@@ -71,11 +75,13 @@ type SubmitLabelInput = {
 
 /** Select the CTA translation from the payment contract actually being sent. */
 export function checkoutSubmitLabelKey({
+  savingOnVerifone,
   paymentRequired,
   orderType,
   isScheduled,
   isBatch,
 }: SubmitLabelInput):
+  | "continueOnVerifone"
   | "confirmAndPay"
   | "placeOrderAndPay"
   | "scheduleAndPay"
@@ -83,6 +89,7 @@ export function checkoutSubmitLabelKey({
   | "scheduleOrder"
   | "placeOrder" {
   if (paymentRequired) {
+    if (savingOnVerifone) return "continueOnVerifone";
     if (isScheduled) return "scheduleAndPay";
     if (isBatch) return "placeOrderAndPay";
     return "confirmAndPay";
