@@ -2302,6 +2302,12 @@
         "chains"
       ]
     },
+    "app/global-error.tsx": {
+      "sha256": "596adc47fb6661a2c86924eec565406f675f66b143416cc2c62515b0bd984ca0",
+      "features": [
+        "shared-runtime"
+      ]
+    },
     "app/globals.css": {
       "sha256": "1b7b13f34d4f37f118ed4d4c19d26dd15578796db5b0d88488257594bca9bfd5",
       "features": [
@@ -2336,7 +2342,7 @@
       ]
     },
     "app/order/checkout/CheckoutFlow.tsx": {
-      "sha256": "de89a262c6a24991b3346a8ff76d87b88488efa876baacb1d687aed74bf3149f",
+      "sha256": "7781d7c193f443a226f5352b372f6e3a7bc2dcee982ee0fdb0c5e3f7dadb6a90",
       "features": [
         "guest-ordering",
         "orders-internal-sumit-checkout",
@@ -2548,7 +2554,7 @@
       ]
     },
     "app/r/[restaurantId]/payment/failed/page.tsx": {
-      "sha256": "ccdc3fbc810f9a6aa933c95cdee057b34410dbf496f11e9a721b5d08202ac6ad",
+      "sha256": "9fe46f51f9845f27719504c13e82aa199397951ccb82c2707feab30ca75deefb",
       "features": [
         "payments-how-payments-work",
         "guest-ordering",
@@ -2556,7 +2562,7 @@
       ]
     },
     "app/r/[restaurantId]/payment/signup/page.tsx": {
-      "sha256": "991ead6cfaae26867a7260e1cfe6d3fa0d814d148323e303f697128a4b80faa8",
+      "sha256": "f030c896d7ff5cd8da5f8faf81993e23d0cf6df902645bde3628afe858fb370e",
       "features": [
         "payments-how-payments-work",
         "guest-account-tracking"
@@ -2827,7 +2833,7 @@
       ]
     },
     "components/ConfirmationPageClient.tsx": {
-      "sha256": "59d12bb0b9f4d06753294bb2c9c723ab79c27adcd3236bf4c77786d0385db1c5",
+      "sha256": "881cf3a95faf03353e27cf1c4f8fa5d23092b20482416402d21c6ec3b8ddc339",
       "features": [
         "guest-ordering",
         "guest-account-tracking",
@@ -4397,13 +4403,13 @@
       ]
     },
     "lib/runtime-fetch.server.ts": {
-      "sha256": "f02b5b00f92125c8f4ab451c51f595fd08ce31ead399c7afc948c59df06de42d",
+      "sha256": "76d7677042c6c6be637f0e376f4d48f8f0c6fd90cd234b746d2c6d8c431fb365",
       "features": [
         "shared-runtime"
       ]
     },
     "lib/runtime-fetch.ts": {
-      "sha256": "3fbbcc8e59f7dc0f4a9253339986f206cf088a37914728049a7c3b136a9bc6f9",
+      "sha256": "83f985f4c14914c8d51c6df377094ecfe3f65f307fb4ed3b122c92824075447c",
       "features": [
         "shared-runtime"
       ]
@@ -4420,8 +4426,14 @@
         "shared-runtime"
       ]
     },
+    "lib/sentry.ts": {
+      "sha256": "624ff787d1bad1d24c85adba131510d547b14c45ab4087bbd0c55c023003cc54",
+      "features": [
+        "shared-runtime"
+      ]
+    },
     "lib/server/customer-session.ts": {
-      "sha256": "e83438b1c2455201878548125a696a5b5678e11af7e75d923c49c81db10cf86f",
+      "sha256": "7c36aeeae355cc449e139587a1ca92f1ad195d8132ed47e02e5fe153c425bbbc",
       "features": [
         "shared-runtime"
       ]
@@ -4788,7 +4800,7 @@
       ]
     },
     "services/api.ts": {
-      "sha256": "e4a2b7c6a661d0465d5d9f8363a63aedef3b56347a64fd1ecf907b5776002bd9",
+      "sha256": "bf4e175d99259579a59cc4c6ab254995516e3fe397f0b0a951300ebc171ae11f",
       "features": [
         "combos",
         "guest-ordering",
@@ -4802,7 +4814,7 @@
       ]
     },
     "store/useCartStore.ts": {
-      "sha256": "ad32ca7373425edfdee383044d114d914fc8e9b71ecfff755e419d74d2c2fd19",
+      "sha256": "13c14d5e5a768984c6a9474081056db51f9aaabbd858fdddeb737aea2f794f48",
       "features": [
         "delivery-dispatch",
         "guest-ordering",

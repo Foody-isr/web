@@ -101,6 +101,7 @@ import { commerceSampleLines } from "@/lib/preview/commerceSample";
 import { useOrderRoutePage } from "@/hooks/useOrderRoutePage";
 import { useCartOverlayNavigation } from "@/hooks/useCartOverlayNavigation";
 import { openHostedOrderPayment } from "@/lib/payment-return";
+import { commerceProvider } from "@/lib/sentry";
 import {
   cashPolicyAllows,
   cashSelectionAllowed,
@@ -1237,6 +1238,8 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
             String(data.orderId),
             restaurantId,
             selectedPaymentMethodId,
+            undefined,
+            commerceProvider(savedPaymentMethods.find(method => method.id === selectedPaymentMethodId)?.provider),
           );
           if (result.completed) {
             const successQuery = new URLSearchParams({ orderId: String(data.orderId) });

@@ -1,3 +1,5 @@
+import { withSentryConfig } from "@sentry/nextjs/config";
+
 /** @type {import('next').NextConfig} */
 const securityHeaders = [
   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
@@ -16,6 +18,9 @@ const verifoneCheckoutOrigins = [
   "https://emea.gsc.verifone.cloud",
 ];
 
+const releaseSha = process.env.VERCEL_GIT_COMMIT_SHA || "";
+const uploadSourcemaps = Boolean(releaseSha && process.env.SENTRY_ORG && process.env.SENTRY_PROJECT && process.env.SENTRY_AUTH_TOKEN);
+
 const nextConfig = {
   // NOTE: do NOT add a `redirects()` entry for `source: "/"` here.
   // next.config redirects run BEFORE middleware, so they fire on every host
@@ -24,6 +29,7 @@ const nextConfig = {
   // The marketing-site redirect for the Foody app root lives in middleware.ts,
   // where the host is known.
   poweredByHeader: false,
+  env: { NEXT_PUBLIC_FOODY_RELEASE: releaseSha },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
@@ -61,4 +67,11 @@ const nextConfig = {
   }
 };
 
-export default nextConfig;
+export default withSentryConfig(nextConfig, {
+  org: process.env.SENTRY_ORG,
+  project: process.env.SENTRY_PROJECT,
+  authToken: process.env.SENTRY_AUTH_TOKEN,
+  telemetry: false,
+  sourcemaps: { disable: !uploadSourcemaps, deleteSourcemapsAfterUpload: true },
+  release: { name: releaseSha ? `foodyweb@${releaseSha}` : undefined, create: uploadSourcemaps, finalize: uploadSourcemaps },
+});

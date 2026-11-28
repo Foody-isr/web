@@ -2,6 +2,7 @@
 import { eventOrderCopy } from "@/lib/event-order-copy";
 import { LifecycleFacts } from "@/components/OrderLifecycleFacts";
 import { guestOrderPayment, openHostedOrderPayment } from "@/lib/payment-return";
+import { commerceProvider } from "@/lib/sentry";
 import { formatLifecycleV2Money } from "@/lib/order-lifecycle-v2";
 import { LoyaltyPaymentResume } from "./LoyaltyPaymentResume";
 import { loyaltyCheckoutEnabled,isLoyaltyCheckoutPath } from "@/lib/loyalty-checkout";
@@ -170,7 +171,7 @@ export function ConfirmationPageClient({
       setLiveOrder(fresh);
       if (!guestOrderPayment(fresh).canPay || fresh.directCard) return;
       if (token && fresh.receiptToken !== token) { setPaymentError("checking"); return; }
-      const result = await initPayment(orderId, restaurantId, token ?? receiptToken);
+      const result = await initPayment(orderId, restaurantId, token ?? receiptToken, commerceProvider(fresh.paymentMethod));
       if (result.paymentUrl) {
         openHostedOrderPayment(result.paymentUrl, window.location.href);
       } else {
