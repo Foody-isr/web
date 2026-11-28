@@ -74,9 +74,9 @@
     },
     {
       "path": "lib/sentry.ts",
-      "sha256": "87198e14fc9c56e9a3ad9bbe8824464920cf7234fdb449f1db0190779fe73a9e",
+      "sha256": "624ff787d1bad1d24c85adba131510d547b14c45ab4087bbd0c55c023003cc54",
       "disposition": "no-user-impact",
-      "reason": "The operations log allowlist adds reviewed commerce event names, categories and provider labels. It excludes payment URLs and contact fields and adds no user-facing control or procedure."
+      "reason": "Limits monitoring to approved commerce and request logs in the browser and sanitized server errors from production hosts. This is internal telemetry only."
     },
     {
       "path": "services/api.ts",

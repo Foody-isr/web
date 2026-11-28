@@ -7,8 +7,7 @@
   "outputDirectory": ".next",
   "git": {
     "deploymentEnabled": {
-      "main": false,
-      "feat/customer-error-observability-20261127": false
+      "main": false
     }
   },
   "github": {
