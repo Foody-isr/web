@@ -1442,10 +1442,12 @@ for (const [locale, width, paymentTitle, openForm] of [
     if (locale === "fr") {
       await page.route(url => url.href === loaderURL, route => route.fulfill({
         contentType: "application/javascript",
-        body: `const frame = document.createElement("iframe");
+        body: `(() => {
+          const frame = document.createElement("iframe");
           frame.src = ${JSON.stringify(frameURL)};
           frame.style.cssText = "width:100%;height:300px;border:0";
-          document.currentScript.parentElement.appendChild(frame);`,
+          document.currentScript.parentElement.appendChild(frame);
+        })();`,
       }));
     }
     await page.route("**/api/customer-api/payment-capabilities?**", route => route.fulfill({ json: { verifone_card_flow: "iframe" } }));
