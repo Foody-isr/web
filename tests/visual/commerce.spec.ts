@@ -1387,14 +1387,29 @@ for (const outcome of ["pending", "provider cancel", "paid at provider", "paid b
   });
 }
 
-for (const [locale, width, paymentTitle] of [["fr", 390, "Paiement par carte"], ["he", 1280, "תשלום בכרטיס"]] as const) {
-  test(`Verifone iframe keeps card payment and confirmation on the storefront · ${locale}`, async ({ page }, info) => {
+for (const [locale, width, paymentTitle, openForm] of [
+  ["fr", 390, "Paiement par carte", "Afficher le formulaire de paiement"],
+  ["he", 1280, "תשלום בכרטיס", "פתיחת טופס התשלום"],
+] as const) {
+  test(`Verifone iframe opens inside checkout and confirms the existing order · ${locale}`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 900 });
     await mockCommerce(page, locale, { currency: "ILS", pickupPrepayment: true, seedCartOnce: true });
     let created = 0;
     let paid = false;
-    const checkoutURL = "https://cst.test-gsc.vfims.com/v2/checkout/iframe-fixture/view";
+    const frameURL = locale === "fr"
+      ? "https://cst.checkout.vficloud.net/v2/checkout/iframe-fixture/view"
+      : "https://cst.test-gsc.vfims.com/v2/checkout/iframe-fixture/view";
+    const loaderURL = "https://cst.checkout.vficloud.net/v2/loader.js?checkoutId=38615263-ed67-4774-bddd-7407edc0b700";
     const proof = "synthetic-iframe-receipt";
+    if (locale === "fr") {
+      await page.route(url => url.href === loaderURL, route => route.fulfill({
+        contentType: "application/javascript",
+        body: `const frame = document.createElement("iframe");
+          frame.src = ${JSON.stringify(frameURL)};
+          frame.style.cssText = "width:100%;height:300px;border:0";
+          document.currentScript.parentElement.appendChild(frame);`,
+      }));
+    }
     await page.route("**/api/customer-api/payment-capabilities?**", route => route.fulfill({ json: { verifone_card_flow: "iframe" } }));
     await page.route("**/api/customer-api/orders?**", route => {
       created++;
@@ -1408,33 +1423,54 @@ for (const [locale, width, paymentTitle] of [["fr", 390, "Paiement par carte"], 
       expect(route.request().method()).toBe("GET");
       expect(route.request().headers()["x-receipt-token"]).toBe(proof);
       return route.fulfill({ json: paid ? { state: "paid" } : {
-        state: "ready", url: checkoutURL, amount_minor: 2400, expires_at: new Date(Date.now() + 600_000).toISOString(),
+        state: "ready", url: locale === "fr" ? loaderURL : frameURL, amount_minor: 2400, expires_at: new Date(Date.now() + 600_000).toISOString(),
       } });
     });
-    await page.route(checkoutURL, route => route.fulfill({
+    await page.route("**/api/v1/public/orders/99?**", route => {
+      expect(route.request().headers()["x-receipt-token"]).toBe(proof);
+      return route.fulfill({ json: { order: {
+        id: 99, receipt_token: proof, restaurant_id: 9001, order_type: "pickup",
+        customer_name: "Camille Exemple", total_amount: 24, currency: "ILS",
+        payment_status: paid ? "paid" : "pending",
+        items: [{ id: 1, menu_item_id: 1, name: "Demo sandwich", quantity: 2, price: 12 }],
+      } } });
+    });
+    await page.route(frameURL, route => route.fulfill({
       contentType: "text/html",
       body: '<main><button type="button" onclick="parent.postMessage(\'CHECKOUT_COMPLETED\', \'*\')">Complete test payment</button></main>',
     }));
     await page.route("**/order/confirmation/99?**", route => route.fulfill({ contentType: "text/html", body: "<main>Test order confirmation</main>" }));
-    const checkout = await page.goto("/order/checkout?restaurantId=9001&orderType=pickup&pageSlug=commander");
-    const storefront = new URL(checkout!.url()).origin;
+    await page.goto("/order/checkout?restaurantId=9001&orderType=pickup&pageSlug=commander");
+    const checkoutDocument = await page.evaluate(() => performance.timeOrigin);
     await page.getByRole("textbox", { name: "Demo name" }).fill("Camille Exemple");
     await page.getByRole("textbox", { name: "Demo phone" }).fill("502345678");
-    await page.locator(".commerce-confirm-action button").click();
+    expect(created).toBe(0);
+    await page.getByRole("button", { name: new RegExp(openForm) }).click();
 
-    await expect(page).toHaveURL(`${storefront}/order/payment/99?restaurantId=9001&pageSlug=commander&t=${proof}`);
-    const payment = page.frameLocator(`iframe[title="${paymentTitle}"]`).getByRole("button", { name: "Complete test payment" });
+    await expect(page).toHaveURL(/\/order\/checkout\?.*pageSlug=commander.*paymentOrderId=99/);
+    const section = page.locator(".commerce-payment");
+    const payment = section.frameLocator(`iframe[title="${paymentTitle}"]`).getByRole("button", { name: "Complete test payment" });
     await expect(payment).toBeVisible();
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(checkoutDocument);
+    await expect(section.getByRole("heading")).toBeFocused();
+    await expect(page.locator(".commerce-contact")).toContainText("Camille Exemple");
+    await expect(page.locator(".commerce-totals")).toContainText("24.00");
+    await expect(page.locator(".commerce-confirm-action")).toHaveCount(0);
     await expect(page.getByRole("main")).toHaveAttribute("dir", locale === "he" ? "rtl" : "ltr");
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     await page.screenshot({ path: info.outputPath("verifone-iframe.png") });
+    const inlineUrl = page.url();
+    await page.goto(`/order/payment/99?restaurantId=9001&t=${proof}&pageSlug=commander&lang=${locale}`);
+    await expect(page.getByRole("heading", { name: paymentTitle })).toBeVisible();
+    await expect(page.frameLocator("iframe").getByRole("button", { name: "Complete test payment" })).toBeVisible();
+    await page.goto(inlineUrl);
     await page.reload();
     await expect(payment).toBeVisible();
     await page.evaluate(() => window.postMessage("CHECKOUT_COMPLETED", location.origin));
     await expect(payment).toBeVisible();
     await payment.click();
     await expect(page.locator("iframe")).toHaveCount(0);
-    expect(new URL(page.url()).pathname).toBe("/order/payment/99");
+    expect(new URL(page.url()).pathname).toBe("/order/checkout");
     paid = true;
     await expect(page).toHaveURL(/\/order\/confirmation\/99\?.*pageSlug=commander/);
     expect(created).toBe(1);
