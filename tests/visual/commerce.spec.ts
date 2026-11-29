@@ -915,7 +915,10 @@ for (const [locale, width] of [["fr", 1280], ["he", 320]] as const) {
     const profile = { ...compactProfile, name: "Demo Guest", phone: "+972502345678" };
     await page.route("**/api/customer-auth/**", route => route.fulfill({ json: { account: { id: 41, name: profile.name, email: "guest@example.invalid" } } }));
     await page.route("**/api/customer-api/me/checkout-profile?**", route => route.fulfill({ json: { profile } }));
-    const capabilities = { enabled: true, hosted_signup_enabled: true, direct_card_enabled: true };
+    const capabilities = {
+      enabled: true, hosted_signup_enabled: false, direct_card_enabled: true,
+      verifone_card_flow: "integrated", direct_card_save_enabled: true,
+    };
     await page.route("**/api/customer-api/payment-capabilities?**", route => route.fulfill({ json: capabilities }));
     await page.route("**/api/customer-api/payment-methods?**", route => route.fulfill({ json: { ...capabilities, methods: [] } }));
     if (locale === "fr") {
@@ -962,13 +965,16 @@ for (const [locale, width] of [["fr", 1280], ["he", 320]] as const) {
     await page.keyboard.press("Space");
     await expect(consent).toBeFocused();
     await expect(consent).toBeChecked();
-    await expect(fields).toHaveCount(0);
-    await expect(payment.getByRole("note")).toContainText("Verifone");
-    await page.keyboard.press("Space");
-    await expect(identity).toHaveValue("");
+    await expect(identity).toHaveValue("000000000");
     await expect(payment.getByRole("note")).toHaveCount(0);
+    await page.keyboard.press("Space");
+    await expect(consent).not.toBeChecked();
     if (locale === "fr") {
+      Object.assign(capabilities, { verifone_card_flow: "hosted", hosted_signup_enabled: true, direct_card_enabled: false, direct_card_save_enabled: false });
+      await page.reload();
+      await expect(fields).toHaveCount(0);
       await consent.check();
+      await expect(payment.getByRole("note")).toContainText("Verifone");
       await page.locator(".commerce-confirm-action button").click();
       await expect(page.getByText("Simulated Verifone checkout")).toBeVisible();
     }
@@ -1150,7 +1156,7 @@ for (const [wallet, outcome] of [["APPLE_PAY", "paid"], ["GOOGLE_PAY", "paid"], 
     }, { outcome, wallet, token });
 
     await page.route("**/api/customer-api/payment-capabilities?**", (route) => route.fulfill({ json: {
-      enabled: false, direct_card_enabled: true,
+      enabled: false, direct_card_enabled: true, verifone_card_flow: "integrated",
       wallets: wallet === "APPLE_PAY" ? { apple_pay: true } : {
         google_pay: { environment: "sandbox", merchant_name: "Demo restaurant", gateway_merchant_id: "synthetic-google-gateway" },
       },
@@ -1257,7 +1263,7 @@ test("wallet checkout resumes a declined Google Pay attempt from the order", asy
     return route.fulfill({ json: { completed: true } });
   });
   await page.goto("/order/confirmation/9002?restaurantId=9001&t=synthetic-receipt");
-  await expect(page.getByRole("heading", {name: "Payment for your order"})).toBeVisible();
+  await expect(page.getByRole("heading", {name: "Order awaiting payment"})).toBeVisible();
   await expect(page.getByText("The wallet payment was declined.", { exact: false })).toBeVisible();
   await page.getByRole("button", { name: "Pay with Google Pay" }).click();
   await expect(page.getByRole("heading", {name: "Thanks for your order"})).toBeVisible();
