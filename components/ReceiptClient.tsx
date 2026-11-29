@@ -70,9 +70,18 @@ function ReceiptContent({
   const lifecycleV2 = order.lifecycleV2?.kind === "available" ? order.lifecycleV2.value : undefined;
   const operation = trackedOperationalStatus(order.order_status, order.order_type, undefined, order.lifecycleV2);
   const operationLabel = order.lifecycleV2?.kind === "unavailable" ? t("orderProgressUnknown") : operation ? t(receiptStatusKey(operation, order.order_type)) : lifecycleV2 ? lifecycleV2StateLabel("preparation", lifecycleV2.preparation.state, t) : t(receiptStatusKey(order.order_status, order.order_type));
-  const paymentState = order.lifecycleV2?.kind === "unavailable" ? "unknown" : lifecycleV2?.payment.state ?? order.payment_status;
+  const recordedPaymentState = order.lifecycleV2?.kind === "unavailable" ? "unknown" : lifecycleV2?.payment.state ?? order.payment_status;
   const money = (amount: number) => lifecycleV2 ? lifecycleV2.payment.amounts.currency && lifecycleV2.payment.amounts.minor_unit_exponent !== null ? formatMoney(amount, lifecycleV2.payment.amounts.currency, { decimals: lifecycleV2.payment.amounts.minor_unit_exponent }) : t("lifecycleV2AmountUnknown") : order.lifecycleV2?.kind === "unavailable" ? t("lifecycleV2AmountUnknown") : formatMoney(amount, currency);
-  const title = receiptCopy(config.title, locale, t("receiptTitle"));
+  const saleDocument = receipt.document;
+  let paymentState = recordedPaymentState;
+  if (saleDocument && paymentState === "paid") {
+    if (saleDocument.due_minor == null) paymentState = "unknown";
+    else if (saleDocument.due_minor > 0) paymentState = "partially_paid";
+  }
+  const documentTitles = { bill: "saleDocumentBill", sale_slip: "saleDocumentSlip", order_summary: "saleDocumentSummary" } as const;
+  const title = saleDocument
+    ? t(documentTitles[saleDocument.kind] ?? "saleDocumentSummary")
+    : receiptCopy(config.title, locale, t("receiptTitle"));
   const message = receiptCopy(
     config.message,
     locale,
@@ -289,6 +298,16 @@ function ReceiptContent({
                 <h2>{t("total")}</h2>
                 <bdi>{lifecycleV2 ? formatLifecycleV2Money(lifecycleV2.payment.amounts, "total_minor", locale) ?? t("lifecycleV2AmountUnknown") : money(order.total_amount)}</bdi>
               </div>
+              {saleDocument?.offered_tip_minor != null && saleDocument.offered_tip_minor > 0 && (
+                <div className="receipt-total"><span>{t("saleDocumentTip")}</span><bdi>{money(saleDocument.offered_tip_minor / 100)}</bdi></div>
+              )}
+              {saleDocument?.received_minor != null && (
+                <div className="receipt-total"><span>{t("saleDocumentReceived")}</span><bdi>{money(saleDocument.received_minor / 100)}</bdi></div>
+              )}
+              {saleDocument?.due_minor != null && (
+                <div className="receipt-total"><span>{t("saleDocumentDue")}</span><bdi>{money(saleDocument.due_minor / 100)}</bdi></div>
+              )}
+              {saleDocument?.kind === "bill" && <p>{t("saleDocumentBillNotice")}</p>}
               <div className="receipt-actions" data-print-hidden>
                 {config.show_print !== false && (
                   <button

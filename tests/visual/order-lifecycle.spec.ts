@@ -1,5 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import { expect, test } from '@playwright/test';
+import type { ReceiptData } from '../../services/api';
 
 let api: Server;
 let status = 'in_kitchen';
@@ -9,7 +10,8 @@ let prepaid = false;
 let failRead = false;
 let lifecycle: unknown = undefined;
 let lifecycleV2: unknown = undefined;
-test.beforeEach(() => { lifecycleV2 = undefined; prepaid = false; });
+let saleDocument: ReceiptData['document'];
+test.beforeEach(() => { lifecycleV2 = undefined; saleDocument = undefined; prepaid = false; });
 let reads = 0;
 
 test.beforeAll(async () => {
@@ -28,7 +30,7 @@ test.beforeAll(async () => {
         total_amount: 20, currency: 'ILS', receipt_token: 'synthetic', items: [], lifecycle, lifecycle_v2: lifecycleV2,
       } }));
     } else if (path === '/api/v1/public/receipts/synthetic') {
-      response.end(JSON.stringify({order:{id:99,receipt_token:'synthetic',customer_name:'Synthetic',customer_phone:'',order_type:'dine_in',order_source:'qr_dine_in',order_status:status,payment_status:payment,total_amount:20,created_at:'2026-10-28T10:00:00Z',lifecycle_v2:lifecycleV2},restaurant:{id:17,name:'Synthetic',address:'',phone:''},items:[{id:1,name:'Synthetic food',quantity:1,unit_price:100,total:100}]}));
+      response.end(JSON.stringify({document:saleDocument,order:{id:99,receipt_token:'synthetic',customer_name:'Synthetic',customer_phone:'',order_type:'dine_in',order_source:'qr_dine_in',order_status:status,payment_status:payment,total_amount:saleDocument ? 236 : 20,created_at:'2026-10-28T10:00:00Z',lifecycle_v2:lifecycleV2},restaurant:{id:17,name:'Synthetic',address:'',phone:''},items:[{id:1,name:'Synthetic food',quantity:1,unit_price:100,total:100}]}));
     } else if (path === '/api/v1/public/restaurants/17') {
       response.end(JSON.stringify({ restaurant: { id: 17, name: 'Synthetic', service_mode: 'table', currency: 'ILS' } }));
     } else if (path.endsWith('/website-pages')) response.end(JSON.stringify({ pages: [] }));
@@ -233,3 +235,29 @@ test('a previously advertised v2 never downgrades to a completed v1 after refres
  await expect(page.getByText('Statut du paiement indisponible',{exact:true})).toBeVisible();await expect(page.locator('[data-order-timeline] [data-done="true"]')).toHaveCount(0);
  lifecycleV2=factsV2();await page.getByRole('button',{name:'Réessayer',exact:true}).click();await expect(page.getByText('Partiellement remboursé',{exact:true})).toBeVisible();expect(posts).toBe(0);
 });
+
+for (const labels of [
+  { locale: 'fr', bill: 'Addition', slip: 'Ticket de caisse', due: 'Solde restant', received: 'Encaissé' },
+  { locale: 'he', bill: 'חשבון לתשלום', slip: 'תלוש מכירה', due: 'יתרה לתשלום', received: 'התקבל' },
+]) {
+  test(`Israeli guest receipt follows the confirmed balance · ${labels.locale}`, async ({ page }) => {
+    await page.addInitScript(locale => localStorage.setItem('foody-locale', locale), labels.locale);
+    status = 'served';
+    payment = 'paid';
+    posts = 0;
+    saleDocument = { kind: 'bill', received_minor: 10000, due_minor: 13600 };
+    await page.goto('/receipt/synthetic');
+    await expect(page.getByRole('heading', { name: labels.bill + ' #99' })).toBeVisible();
+    const amount = (label: string) => page.locator('.receipt-total').filter({ has: page.getByText(label, { exact: true }) }).locator('bdi');
+    await expect(amount(labels.received)).toContainText('100');
+    await expect(amount(labels.due)).toContainText('136');
+    await expect(page.locator('.receipt-status[data-payment]')).toHaveAttribute('data-payment', 'partially_paid');
+    saleDocument = { kind: 'sale_slip', received_minor: 23600, due_minor: 0 };
+    await page.reload();
+    await expect(page.getByRole('heading', { name: labels.slip + ' #99' })).toBeVisible();
+    await expect(amount(labels.received)).toContainText('236');
+    await expect(amount(labels.due)).toContainText('0');
+    await expect(page.locator('.receipt-status[data-payment]')).toHaveAttribute('data-payment', 'paid');
+    expect(posts).toBe(0);
+  });
+}
