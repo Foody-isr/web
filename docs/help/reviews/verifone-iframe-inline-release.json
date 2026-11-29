@@ -1,0 +1,42 @@
+{
+  "files": [
+    {
+      "path": "app/order/checkout/CheckoutFlow.tsx",
+      "baseSha256": "7781d7c193f443a226f5352b372f6e3a7bc2dcee982ee0fdb0c5e3f7dadb6a90",
+      "sha256": "5409604002e358bfea74ec0ec2afecb57993d319999922efb15cff899160c4f0",
+      "disposition": "no-user-impact",
+      "features": [
+        "orders-events",
+        "orders-internal-sumit-checkout",
+        "stancer-cash-guarantee"
+      ],
+      "reason": "The inline form is limited to published guest card checkout. Prepared Sumit links, event checkout and the cash guarantee retain their existing controls, submission handlers and payment policies. The inline form excludes prepared event orders and editor previews, preserving the published event payment and balance flow."
+    },
+    {
+      "path": "lib/i18n.tsx",
+      "baseSha256": "ebd8a4812d546d0bde12170dbe3c862fcc0974130b13fd91f9bcd9a5bb2ace00",
+      "sha256": "2b900bd96018e006cd4fa5ea21c12f168f6ebe77b8749d3f157016006e09b61b",
+      "disposition": "no-user-impact",
+      "features": [
+        "customers-loyalty-program",
+        "guest-catering",
+        "menu-product-photos",
+        "menu-variants-and-sizes",
+        "orders-internal-sumit-checkout",
+        "stancer-cash-guarantee",
+        "website-sections"
+      ],
+      "reason": "The added labels explain how to open the Verifone card form and where to enter a card for optional storage. The translation entries for these other procedures are byte-identical."
+    },
+    {
+      "path": "lib/payment-return.ts",
+      "baseSha256": "74aa07bc9666aa87792a42b02f1e472bcca5f508b2170513400b036d2312708e",
+      "sha256": "abfdcc903aa2e2fa9fe191381d6e10b9318f05668565971dbe14789cb03daa39",
+      "disposition": "no-user-impact",
+      "features": [
+        "stancer-cash-guarantee"
+      ],
+      "reason": "The new helper keeps an owned Verifone iframe on the guest checkout route. Cash guarantee eligibility, payment status classification and the existing hosted return functions retain their behavior."
+    }
+  ]
+}

@@ -52,6 +52,24 @@ export function embeddedOrderPaymentHref(target: URL, summary: URL): string | nu
   return `${target.pathname}?${params}`;
 }
 
+/** Keep an issued Verifone session in checkout, including on reload. */
+export function openEmbeddedPaymentInCheckout(paymentUrl: string, orderHref: string): boolean {
+  const origin = window.location.origin;
+  try {
+    const target = new URL(paymentUrl, origin);
+    const summary = new URL(orderHref, origin);
+    const sameSiteHttp = target.protocol === "http:" && target.origin === origin;
+    if ((target.protocol !== "https:" && !sameSiteHttp) || target.username || target.password || summary.origin !== origin ||
+      !summary.searchParams.get("t") || !embeddedOrderPaymentHref(target, summary)) return false;
+    const params = new URLSearchParams(summary.searchParams);
+    params.set("paymentOrderId", summary.pathname.slice("/order/confirmation/".length));
+    window.history.replaceState(null, "", `/order/checkout?${params}`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The server has already created the order. Give its private summary the
  * current history entry before leaving for the hosted payment page. A browser
