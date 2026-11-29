@@ -2438,6 +2438,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
                       checked: saveCard,
                       onChange: value => { setSaveCard(value); if (!value) setCardSaveUnavailable(false); },
                       hosted: cardSavingUsesVerifonePage,
+                      hold: requiresWeightHold,
                       disabled: customerDataLoading || paymentCapabilities.isLoading,
                     } : undefined}
                     wallets={<CheckoutWalletButtons wallets={walletCapabilities} disabled={submitting || checkoutBlocked || customerDataLoading ||

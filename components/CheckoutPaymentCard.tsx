@@ -16,7 +16,7 @@ type Props = {
   disabled: boolean;
   children?: ReactNode;
   wallets?: ReactNode;
-  saveConsent?: { checked: boolean; onChange: (checked: boolean) => void; hosted: boolean; disabled: boolean };
+  saveConsent?: { checked: boolean; onChange: (checked: boolean) => void; hosted: boolean; hold: boolean; disabled: boolean };
 };
 
 /**
@@ -153,7 +153,7 @@ export function CheckoutPaymentCard(props: Props) {
             <div aria-live="polite">
               {hostedSignup && (
                 <p id={`${groupId}-hosted-signup`} role="note" className="max-w-prose ps-8 text-xs text-[var(--text-muted)]">
-                  {t("hostedSignupConsentHelp")}
+                  {t(saveConsent.hold ? "hostedHoldSaveCardHelp" : "hostedSignupConsentHelp")}
                 </p>
               )}
             </div>

@@ -1285,6 +1285,38 @@ for (const [locale, width] of [["fr", 1280], ["he", 320], ["en", 390]] as const)
   });
 }
 
+for (const [locale, note] of [
+  ["fr", "après la pesée"], ["en", "after weighing"], ["he", "לאחר השקילה"],
+] as const) {
+  test(`weighted checkout with a new card requests consent at the hold · ${locale}`, async ({ page }) => {
+    await mockCommerce(page, locale, { weighted: true, currency: "ILS" });
+    await page.route("**/api/customer-auth/**", route => route.fulfill({ json: { account: { id: 41, name: "Demo Guest", email: "guest@example.invalid" } } }));
+    await page.route("**/api/customer-api/me/checkout-profile?**", route => route.fulfill({ json: { profile: { name: "Demo Guest", phone: "+972500000000" } } }));
+    await page.route("**/api/customer-api/payment-methods?**", route => route.fulfill({ json: { enabled: true, hosted_signup_enabled: true, methods: [] } }));
+    await page.route("**/api/customer-api/payment-capabilities?**", route => route.fulfill({ json: { enabled: true, hosted_signup_enabled: true, verifone_card_flow: "hosted" } }));
+    const orders: Record<string, unknown>[] = [];
+    await page.route("**/api/customer-api/orders?**", route => {
+      orders.push(route.request().postDataJSON());
+      return route.fulfill({ status: 201, json: { order: { id: 99, receipt_token: "synthetic-receipt" }, payment_url: "https://checkout.synthetic.invalid/hold" } });
+    });
+    await page.route("https://checkout.synthetic.invalid/hold", route => route.fulfill({ contentType: "text/html", body: "<main>Synthetic card authorization</main>" }));
+    await page.goto("/order/checkout?restaurantId=9001&orderType=pickup");
+    const consent = page.locator("[data-save-card]");
+    await expect(consent).not.toBeChecked();
+    await consent.check();
+    await expect(page.getByRole("note").filter({ hasText: note })).toBeVisible();
+    await expect(page.locator("[data-weight-hold-notice]")).toContainText("170.00");
+    const contact = page.locator('#checkout-details input[type="text"]').first();
+    if (await contact.isVisible()) await contact.fill("Demo Guest");
+    const phone = page.locator('input[type="tel"]').first();
+    if (await phone.isVisible()) await phone.fill("500000000");
+    await page.locator(".commerce-confirm-action button").click();
+    await expect(page).toHaveURL("https://checkout.synthetic.invalid/hold");
+    expect(orders).toHaveLength(1);
+    expect(orders[0]).toMatchObject({ expected_hold_amount_minor: 17000, save_card: true });
+  });
+}
+
 test("weight hold checkout requires a new confirmation when the margin changes", async ({ page }) => {
   const options = { weighted: true, currency: "ILS", weightBuffer: 20 };
   await mockCommerce(page, "fr", options);
