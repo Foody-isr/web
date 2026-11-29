@@ -590,6 +590,10 @@ and freezes the reviewed ceiling. Changed policy requires another confirmation;
 cash/pay-later never claims a card hold. Deploy the matching API first. Targeted
 checks: `npx tsx --test lib/__tests__/weight-hold.test.ts`; browser grep
 `weight hold checkout` in `tests/visual/commerce.spec.ts` (synthetic APIs only).
+When a hosted Verifone profile offers card saving with the hold, the signed-in
+customer can select it before confirming the ceiling. The consent note explains
+the charge after weighing. Browser coverage uses the reviewed ceiling and
+explicit save-card choice in English, French and Hebrew.
 
 Desktop checkout keeps contact and payment on the left, with fulfillment,
 expandable order items, VAT-inclusive totals and the submit action on the right.

@@ -1,0 +1,32 @@
+{
+  "files": [
+    {
+      "path": "app/order/checkout/CheckoutFlow.tsx",
+      "baseSha256": "5409604002e358bfea74ec0ec2afecb57993d319999922efb15cff899160c4f0",
+      "sha256": "eb73a22753c85c55abb1d3f73cfa5a2bb49aa8de9c6f4301785fc4164f2f2538",
+      "disposition": "no-user-impact",
+      "features": [
+        "orders-events",
+        "orders-internal-sumit-checkout",
+        "stancer-cash-guarantee"
+      ],
+      "reason": "The only component change passes the existing weight-hold decision to the save-card consent note. The Sumit, cash guarantee and event checkout payloads and controls still use the same conditions."
+    },
+    {
+      "path": "lib/i18n.tsx",
+      "baseSha256": "2b900bd96018e006cd4fa5ea21c12f168f6ebe77b8749d3f157016006e09b61b",
+      "sha256": "4c21279254ea27814fb29ef1897fff5a7ebd32e5dd8aa7e2657003ed68301071",
+      "disposition": "no-user-impact",
+      "features": [
+        "customers-loyalty-program",
+        "guest-catering",
+        "menu-product-photos",
+        "menu-variants-and-sizes",
+        "orders-internal-sumit-checkout",
+        "stancer-cash-guarantee",
+        "website-sections"
+      ],
+      "reason": "One English, French and Hebrew note was added for saving a new card with a Verifone authorization. Existing keys and the translations used by the listed procedures have the same content."
+    }
+  ]
+}

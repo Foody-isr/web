@@ -15,7 +15,6 @@ import { rememberOrderPage } from "@/lib/order-page-context";
 import { useWebsiteOrderStore } from "@/store/useWebsiteOrderStore";
 
 import { Suspense } from "react";
-import Image from "next/image";
 import { PreparationAvailability } from "@/components/PreparationAvailability";
 import { formatLeadDuration, itemPreparationMinutes } from "@/lib/fulfillment";
 import { CommerceFulfillment } from "@/components/CommerceFulfillment";
@@ -69,8 +68,9 @@ import {
   availabilityReasonText,
   checkRestaurantAvailability,
 } from "@/lib/availability";
-import { LanguageToggle } from "@/components/LanguageToggle";
 import { CheckoutScheduleCalendar } from "./CheckoutScheduleCalendar";
+import { CheckoutHeader } from "./CheckoutHeader";
+import { CheckoutIframe } from "./CheckoutIframe";
 import CheckoutBuilderFields, { CheckoutFieldLabel, checkoutControlClass } from "@/components/CheckoutBuilderFields";
 import { DeliverySchedulePanel } from "@/components/DeliverySchedulePanel";
 import type { DeliveryCheckResult } from "@/services/api";
@@ -100,7 +100,7 @@ import { useCommercePreview } from "@/components/CommercePreviewProvider";
 import { commerceSampleLines } from "@/lib/preview/commerceSample";
 import { useOrderRoutePage } from "@/hooks/useOrderRoutePage";
 import { useCartOverlayNavigation } from "@/hooks/useCartOverlayNavigation";
-import { openHostedOrderPayment } from "@/lib/payment-return";
+import { openEmbeddedPaymentInCheckout, openHostedOrderPayment } from "@/lib/payment-return";
 import { commerceProvider } from "@/lib/sentry";
 import {
   cashPolicyAllows,
@@ -132,12 +132,27 @@ function deliveryAddressCoordinates(suggestion?: DeliveryAddressSuggestion): { l
 export function CheckoutFlow({ reviewCart = false, onContinueShopping, initialRestaurant }: { reviewCart?: boolean; onContinueShopping?: (href: string) => void; initialRestaurant?: Restaurant }) {
   return (
     <Suspense fallback={<CheckoutLoading />}>
-      <CheckoutContent reviewCart={reviewCart} onContinueShopping={onContinueShopping} initialRestaurant={initialRestaurant} />
+      <CheckoutScreen reviewCart={reviewCart} onContinueShopping={onContinueShopping} initialRestaurant={initialRestaurant} />
     </Suspense>
   );
 }
 
-function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: { reviewCart: boolean; onContinueShopping?: (href: string) => void; initialRestaurant?: Restaurant }) {
+type CheckoutProps = { reviewCart: boolean; onContinueShopping?: (href: string) => void; initialRestaurant?: Restaurant };
+
+function CheckoutScreen(props: CheckoutProps) {
+  const params = useSearchParams();
+  const orderId = params.get("paymentOrderId") ?? "";
+  const restaurantId = params.get("restaurantId") ?? "";
+  const token = params.get("t");
+  if (!props.reviewCart && !params.has("preview") && !params.has("preparedOrderId") &&
+    /^\d+$/.test(orderId) && /^\d+$/.test(restaurantId) && token) {
+    return <CheckoutIframe key={`${restaurantId}/${orderId}/${token}`} orderId={orderId} restaurantId={restaurantId} token={token}
+      pageSlug={params.get("pageSlug") ?? ""} lang={params.get("lang") ?? ""} />;
+  }
+  return <CheckoutContent {...props} />;
+}
+
+function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: CheckoutProps) {
   const router = useRouter();
   const openLocalCart = useCartOverlayNavigation();
   const pathname = usePathname();
@@ -759,6 +774,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
     selectedPaymentMethodId === null && currency === "ILS" && !hasByWeightLines && grandTotal > 0;
   const verifoneFlow = paymentCapabilities.data?.verifone_card_flow;
   const showDirectCard = usesNewCardFlow && verifoneFlow === "integrated" && paymentCapabilities.data?.direct_card_enabled === true;
+  const showIframeCard = usesNewCardFlow && verifoneFlow === "iframe";
   const cardSavingUsesVerifonePage = !showDirectCard && (customerSessionStatus === "authenticated"
     ? savedPaymentMethodsQuery.data?.hosted_signup_enabled === true
     : paymentCapabilities.data?.hosted_signup_enabled === true);
@@ -1207,6 +1223,8 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
       const clearCurrentCart=data.loyaltyOperationId?await loyalty.complete(data.loyaltyOperationId):true;
       const query = new URLSearchParams({ restaurantId });
       if (pageSlug) query.set("pageSlug", pageSlug);
+      const lang = showIframeCard && searchParams.get("lang");
+      if (lang) query.set("lang", lang);
       if (tableId) query.set("tableId", tableId);
       if (sessionId) query.set("sessionId", sessionId);
       if (data.receiptToken) query.set("t", data.receiptToken);
@@ -1216,7 +1234,10 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
       const confirmationHref = `/order/confirmation/${data.orderId}?${query}`;
       rememberOrderPage(restaurantId, String(data.orderId), pageSlug);
       setOrderPlaced(true);
+      const embeddedHere = showIframeCard && !data.directCard && data.paymentUrl &&
+        openEmbeddedPaymentInCheckout(data.paymentUrl, confirmationHref);
       if(clearCurrentCart) clear();
+      if (embeddedHere) return;
 
       // Refresh table session so other guests see the new order
       if (orderType === "dine_in" && sessionId) {
@@ -1645,7 +1666,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
   };
 
   const handleConfirmOrder = () => {
-    if (orderSubmission.current || cardFlowPending || (checkoutRequiresPrepayment && paymentChoice === "card" && paymentCapabilities.isLoading)) return;
+    if (orderPlaced || orderSubmission.current || cardFlowPending || (checkoutRequiresPrepayment && paymentChoice === "card" && paymentCapabilities.isLoading)) return;
     if (preparedMode || !previewMode && (checkoutBlocked || customerDataLoading || weightHoldUnavailable)) return;
     if (
       paymentChoice === "cash" &&
@@ -1702,7 +1723,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
     });
   };
 
-  const submitLabelKey = usesNewCardFlow && verifoneFlow === "iframe" ? "continueToPayment"
+  const submitLabelKey = showIframeCard ? "showEmbeddedPaymentForm"
     : loyalty.discountMinor>0&&grandTotal===0 ? "confirmOrder" : checkoutSubmitLabelKey({
     savingOnVerifone: paymentChoice === "card" && saveCard && cardSavingUsesVerifonePage,
     paymentRequired: paymentDecision.paymentRequired,
@@ -1852,15 +1873,9 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
       palette={{ ...resolvedTheme?.theme.tokens.colors, ...themeConfig?.customPalette }}
     >
     <main className="commerce-surface min-h-screen bg-[var(--bg-page)] pb-8 text-[var(--text)]" dir={direction}>
-      <header className="commerce-header">
-        <Link href={reviewCart ? menuHref : cartHref} onClick={reviewCart ? continueShopping : backToCart} className="inline-flex items-center gap-2 text-sm sm:text-base">
-          <span aria-hidden="true" className="rtl:rotate-180">←</span>{t(reviewCart ? "continueShopping" : "backToCart")}
-        </Link>
-        <Link href={menuHref} onClick={continueShopping} className="commerce-logo" aria-label={restaurant?.name}>
-          {restaurant?.logoUrl ? <Image src={restaurant.logoUrl} alt={restaurant.name} width={120} height={48} className="max-h-12 w-auto object-contain" /> : restaurant?.name}
-        </Link>
-        <LanguageToggle dropdownPlacement="below" />
-      </header>
+      <CheckoutHeader restaurant={restaurant} backHref={reviewCart ? menuHref : cartHref}
+        backLabel={t(reviewCart ? "continueShopping" : "backToCart")} onBack={reviewCart ? continueShopping : backToCart}
+        menuHref={menuHref} onMenu={continueShopping} />
 
       {preparedMode && (prepared.unavailable || prepared.data?.paid) ? <section className="commerce-container py-12 space-y-6">
         <h1 className="commerce-title">{prepared.data?.event_completed ? eventOrderCopy[locale].confirmed : t(prepared.data?.paid ? "preparedCheckoutPaid" : "yourCart")}</h1>
@@ -2423,6 +2438,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
                       checked: saveCard,
                       onChange: value => { setSaveCard(value); if (!value) setCardSaveUnavailable(false); },
                       hosted: cardSavingUsesVerifonePage,
+                      hold: requiresWeightHold,
                       disabled: customerDataLoading || paymentCapabilities.isLoading,
                     } : undefined}
                     wallets={<CheckoutWalletButtons wallets={walletCapabilities} disabled={submitting || checkoutBlocked || customerDataLoading ||
@@ -2436,6 +2452,8 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
                       <p role="status" className="commerce-muted text-sm">{t("loadingCardPaymentFlow")}</p>
                     ) : showDirectCard ? (
                       <VerifoneCardCapture ref={cardCaptureRef} restaurantId={restaurantId} disabled={submitting || revokeSavedMethodMutation.isPending} />
+                    ) : showIframeCard ? (
+                      <p className="commerce-muted text-sm">{t("embeddedPaymentCheckoutHelp")}</p>
                     ) : null}
                   </CheckoutPaymentCard>
                 )}
