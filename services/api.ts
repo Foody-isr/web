@@ -1703,6 +1703,12 @@ export async function verifyOTP(phone: string, code: string, restaurantId: numbe
 // ============ Receipts ============
 
 export type ReceiptData = {
+  document?: {
+    kind: 'bill' | 'sale_slip' | 'order_summary';
+    received_minor?: number;
+    due_minor?: number;
+    offered_tip_minor?: number;
+  };
   order: {
     lifecycleV2?: OrderLifecycleV2Read;
     id: number;
