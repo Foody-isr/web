@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "service": "foodyweb",
   "documentationRepository": "Foody-isr/landing",
-  "documentationRef": "04cf96a744c8e14f5f6f1b0b4e1977bbac34f358",
-  "documentationRevision": "4206c9a46df4fd431ce21009b295941d241cd03fa565f5915f8aebe7ae049273",
+  "documentationRef": "574f37625f174dc6e816f5faaad8055ee216dc74",
+  "documentationRevision": "e8c55feec265cfdcecb5e1661aa11e3b80fa740c330d61a198227426704cf1ba",
   "articles": {
     "getting-started/first-login": {
       "feature": "account-access",
@@ -487,15 +487,15 @@
       "translations": {
         "en": {
           "path": "src/content/help/en/payments/how-payments-work.mdx",
-          "sha256": "783e931342f2a20492a7e3a07e0609dc5e26a98ca76642a535d7b197ba12a01a"
+          "sha256": "9f2194e9ec55bfe5d4c8b5610eaaed44b2bd0802c123316b5b3a50400539ab12"
         },
         "fr": {
           "path": "src/content/help/fr/payments/how-payments-work.mdx",
-          "sha256": "84931386125e89b0db157f0dca114d7f7ceb8225b4241e7c2e191fcda5433318"
+          "sha256": "521ce7d3313ecf019c612ee23717550e3e8b78a5dfd351ee3653421a7e3e99e0"
         },
         "he": {
           "path": "src/content/help/he/payments/how-payments-work.mdx",
-          "sha256": "8c5bacfea2a4e14811f5c99245cb66bd842c90ee0c7bfd73d5c9e784ea959755"
+          "sha256": "341ec7b9df227159291e5edddd5b9bb37ba78718a5309790dc0e1128839426fc"
         }
       }
     },
@@ -601,15 +601,15 @@
       "translations": {
         "en": {
           "path": "src/content/help/en/orders/order-types.mdx",
-          "sha256": "8211360020cf6f5c5c14f57c6f487c9d24dabe5c690b5520f4313e6cc8a93853"
+          "sha256": "53f42dac6c9f55b708e59f741b7d82c953646c90faea20dec2233dee76ecec08"
         },
         "fr": {
           "path": "src/content/help/fr/orders/order-types.mdx",
-          "sha256": "cdec87c7b5d2c25070ca04b11117d3934fce0c4581fb8e64f93275e7bd2d6982"
+          "sha256": "4ad7a981a5ebdeec675af578273b26fb1039642efdeacb1d36ad8167a52dd39f"
         },
         "he": {
           "path": "src/content/help/he/orders/order-types.mdx",
-          "sha256": "9aa81c6009bcf53e00f0f1b346f71a5f7d351db0bf4921d92d9f08d88c3582de"
+          "sha256": "7ac20a7a3e87ec2ff273fc9ce80c8768d60a30068baf9581ef49b838d8e2c46b"
         }
       }
     },
@@ -620,15 +620,15 @@
       "translations": {
         "en": {
           "path": "src/content/help/en/orders/taking-an-order-pos.mdx",
-          "sha256": "5b21e92780cf3a32247ad0ea54e241324ab15a850046b9a04c4a6d578216661e"
+          "sha256": "5f2a8cb058f8464dbd6c28de500dbe2dcfb515017023b54c8fed389ac2bc0d64"
         },
         "fr": {
           "path": "src/content/help/fr/orders/taking-an-order-pos.mdx",
-          "sha256": "585715f536d30b8030861488a617f2f602d33f2112c12cb47c078f72a79984dd"
+          "sha256": "5dcf061aa103a2d4f73c83e96ec1273d1b174483e110b2acd020bd43d5593614"
         },
         "he": {
           "path": "src/content/help/he/orders/taking-an-order-pos.mdx",
-          "sha256": "7a869903b9667be8d32c4e5a2193847d939c91dc71d64effb46029920a125f54"
+          "sha256": "ac006b78076d2f1a284168023f6740bfe2ae81b78f38eed72f1775ca7141b9bd"
         }
       }
     },
@@ -791,15 +791,15 @@
       "translations": {
         "en": {
           "path": "src/content/help/en/delivery/dispatch-and-routes.mdx",
-          "sha256": "1821f671eab705381ed1b0d0bd15cf86573d6e6a2739843fc83469599da358a3"
+          "sha256": "cc42d1c7dda61608f3417ed67a42dd9dadbff405b34553a0c69c114e7b51fd6c"
         },
         "fr": {
           "path": "src/content/help/fr/delivery/dispatch-and-routes.mdx",
-          "sha256": "74cd6102647db5415e1ae11857de727e38da34643e9fa10bce1c13dc6c87fef3"
+          "sha256": "3178da07125d63c491cfddc552ac453173d24408deb4559b0fc2a2a7225ed5a4"
         },
         "he": {
           "path": "src/content/help/he/delivery/dispatch-and-routes.mdx",
-          "sha256": "385408df256150dd29775e76c0d3c4d219adaf664e124cf4e8177f667a9fe582"
+          "sha256": "334d8ac94b38733e72093f0693d4f1622af1feaf882e3709141e4bb2a9678af9"
         }
       }
     },
@@ -1133,15 +1133,15 @@
       "translations": {
         "en": {
           "path": "src/content/help/en/settings/restaurant-profile.mdx",
-          "sha256": "5ca342f32882c123618672d09d93fc469786ad74ec5f2a89171cd98e5d2e79ba"
+          "sha256": "3fb1028b600d0b420f523c901d9bdfcf377f52754821d153dcda45e2475bd9dd"
         },
         "fr": {
           "path": "src/content/help/fr/settings/restaurant-profile.mdx",
-          "sha256": "d5622d1d1b125aeff365c29d5590e95c8aa196a832d499138694399a4c62c874"
+          "sha256": "334344f6adeeb2619c9e9ee60fe1bafef970acfdef6228f3ed8fd79b84f82d05"
         },
         "he": {
           "path": "src/content/help/he/settings/restaurant-profile.mdx",
-          "sha256": "759fdcd9e54580d709f60db2869a3130f8e71d30c064aed90c57caafa0e904bb"
+          "sha256": "6d642f462ac8362efa89a31b983da130b0e94678d4335a724947bd21962bce76"
         }
       }
     },
@@ -1152,15 +1152,15 @@
       "translations": {
         "en": {
           "path": "src/content/help/en/settings/fulfillment-and-ordering.mdx",
-          "sha256": "11b26c150067421a9b44ea0f9e1a36f7578f6f4d55f394c1a55752f8d3582f95"
+          "sha256": "49373e6dbc383bae5f7960b455d7a60ee62d26aa826d31f8ac47c6adb3129e70"
         },
         "fr": {
           "path": "src/content/help/fr/settings/fulfillment-and-ordering.mdx",
-          "sha256": "b422661c4a1d470790efd4d1dc0e06223f8942fd62ad146f9754c342a1588100"
+          "sha256": "0d3b1c99c0fbe77846a79b01ad379affe7b094d806f6afeef401a83b2b707873"
         },
         "he": {
           "path": "src/content/help/he/settings/fulfillment-and-ordering.mdx",
-          "sha256": "7c5032ed8ab61ec071ee8be74153e0cfba1af2da82c9315a878235a4f70b9577"
+          "sha256": "ca9792ce299a6fd97a34049d8d83f97355bf771923b77a3650025aeb77055d5c"
         }
       }
     },
@@ -1361,15 +1361,15 @@
       "translations": {
         "en": {
           "path": "src/content/help/en/payments/pos-checkout.mdx",
-          "sha256": "1d5ea08d6e8e75adb004f6e1dbe3b839e68e17008420b1aa0e49e163a69ad89a"
+          "sha256": "db4e5a87db2e9233ee33a3a808a655028181a1d309df38d3a66450318427e192"
         },
         "fr": {
           "path": "src/content/help/fr/payments/pos-checkout.mdx",
-          "sha256": "1939d06d6e9a12e5616e6561e7d66884e22ac096069c181f20cba7a481cf5063"
+          "sha256": "a1a72b477c86cde5334afc1a8f6e818d715ce74d96fa202fb1c7443186e9712d"
         },
         "he": {
           "path": "src/content/help/he/payments/pos-checkout.mdx",
-          "sha256": "ea61e9ae250bfececcdf940efe5a9ba2e239531cb9ea7f7bd7b4b59bc2a5401f"
+          "sha256": "fd806fc2b013bb5fdbf35ba17e621365d20d01111d7a4ca968cc0d47b9144ba9"
         }
       }
     },
@@ -1589,15 +1589,15 @@
       "translations": {
         "en": {
           "path": "src/content/help/en/payments/providers-and-cibus.mdx",
-          "sha256": "cc0787c028e83cc70b2b34b3f346cf7a949a3860ec46663fd5d089967145d9a0"
+          "sha256": "cf21e4bfa2dbce8b44fc907702ed4357426583ad2920b91e11bc298a53ca2ec8"
         },
         "fr": {
           "path": "src/content/help/fr/payments/providers-and-cibus.mdx",
-          "sha256": "8b70575e40d49b5419ac150aa1a0fb1635345231d97ed93892a42a0ae6f9a0ab"
+          "sha256": "9eb0ae7dc415e06f1168519f87d896ba7d2303a6bdd8d277bdea8882d0d620cb"
         },
         "he": {
           "path": "src/content/help/he/payments/providers-and-cibus.mdx",
-          "sha256": "70ae2ce057ce782337572bee750763ac88e78366bf69bac28cea1774a712487c"
+          "sha256": "f7eb27462285cf61461672b8f9aa800beb7686a93a9890d38a20313ac9d87237"
         }
       }
     },
@@ -1665,15 +1665,15 @@
       "translations": {
         "en": {
           "path": "src/content/help/en/guest/online-ordering.mdx",
-          "sha256": "157bdb6c7b40935bd812c9ed2ed7d6c6fdb063f990639540340c128984f15609"
+          "sha256": "630e42488af4e7a73d347c9da5a9ce25997f4bc8ff10b8b93fb2c7a4aec37b24"
         },
         "fr": {
           "path": "src/content/help/fr/guest/online-ordering.mdx",
-          "sha256": "db3f60347702b483d7644a8bdb5960c76ba882d34a9ba1f31d5ee11e143cca50"
+          "sha256": "e23494cbb0226e4c9e535847f65c7566353019d360eeee85ad8ec51d8ed56de1"
         },
         "he": {
           "path": "src/content/help/he/guest/online-ordering.mdx",
-          "sha256": "ca3fa86ddecc2bc8e3f7b2fbcbbc117c4d8121b704e04257c9561eb81b9da85d"
+          "sha256": "4ee1370d9a70f2a7f9d47bdaea8b719beca49b12197c8f34c8ca44c5a95c0781"
         }
       }
     },
@@ -2380,7 +2380,7 @@
       ]
     },
     "app/order/checkout/CheckoutFlow.tsx": {
-      "sha256": "5409604002e358bfea74ec0ec2afecb57993d319999922efb15cff899160c4f0",
+      "sha256": "eb73a22753c85c55abb1d3f73cfa5a2bb49aa8de9c6f4301785fc4164f2f2538",
       "features": [
         "guest-ordering",
         "orders-internal-sumit-checkout",
@@ -2810,7 +2810,7 @@
       ]
     },
     "components/CheckoutPaymentCard.tsx": {
-      "sha256": "5c83f2d2f4d8c4e6aee71793019e504c1132362e2e1574e3e789c4124c59c93a",
+      "sha256": "e3f5904772e681f71e9be73b8ee45f7bb127deecebece146b00518a4a4869e70",
       "features": [
         "guest-ordering"
       ]
@@ -4156,7 +4156,7 @@
       ]
     },
     "lib/i18n.tsx": {
-      "sha256": "2b900bd96018e006cd4fa5ea21c12f168f6ebe77b8749d3f157016006e09b61b",
+      "sha256": "4c21279254ea27814fb29ef1897fff5a7ebd32e5dd8aa7e2657003ed68301071",
       "features": [
         "menu-variants-and-sizes",
         "payments-how-payments-work",
@@ -6272,7 +6272,6 @@
       "labels": [
         "creditCard",
         "hostedCardEntryHelp",
-        "hostedSignupConsentHelp",
         "paymentSecureNote",
         "removeSavedCard",
         "saveCardForLater",
