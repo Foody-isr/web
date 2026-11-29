@@ -1,0 +1,38 @@
+{
+  "files": [
+    {
+      "path": "lib/i18n.tsx",
+      "baseSha256": "ebd8a4812d546d0bde12170dbe3c862fcc0974130b13fd91f9bcd9a5bb2ace00",
+      "sha256": "37dd0adcd4fc86285367c2fc09915cdeceeb1d6ae6f2e31c703ae8fbfb6fa97d",
+      "features": [
+        "customers-loyalty-program",
+        "guest-catering",
+        "guest-ordering",
+        "menu-product-photos",
+        "menu-variants-and-sizes",
+        "orders-internal-sumit-checkout",
+        "stancer-cash-guarantee",
+        "website-sections"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "Adds or adjusts Israeli document and tax translations. The existing keys of the other features sharing this language dictionary keep their values. Each locale adds seven saleDocument labels used by the guest receipt. Existing ordering, catering and loyalty messages retain their keys and text."
+    },
+    {
+      "path": "services/api.ts",
+      "baseSha256": "bf4e175d99259579a59cc4c6ab254995516e3fe397f0b0a951300ebc171ae11f",
+      "sha256": "0f32f6c730e2c58eba1a351210315e8e4c9d591354a5a269516b87751be12c61",
+      "features": [
+        "combos",
+        "customers-loyalty-program",
+        "guest-catering",
+        "guest-ordering",
+        "menu-product-photos",
+        "orders-events",
+        "orders-internal-sumit-checkout",
+        "stancer-cash-guarantee"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "Adds optional document or tender fields to the payment contract. The other features importing this shared client keep the same requests and responses. The only type addition describes the optional document, received amount, balance and voluntary tip in ReceiptData."
+    }
+  ]
+}
