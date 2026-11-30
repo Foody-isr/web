@@ -1,5 +1,5 @@
 import { browserApiOrigin } from './api-origin';
-import { reportRequestFailure, telemetryRequestId, type CommerceFailure } from './sentry';
+import { reportRequestFailure, responseTelemetry, type CommerceFailure } from './sentry';
 
 /** Fetch in a browser; callers have already resolved the current public hostname. */
 export async function runtimeFetch(input: RequestInfo | URL, init?: RequestInit, commerce?: CommerceFailure): Promise<Response> {
@@ -20,13 +20,14 @@ export async function runtimeFetch(input: RequestInfo | URL, init?: RequestInit,
   try {
     response = await globalThis.fetch(input, init);
   } catch (error) {
-    if ((error as Error | null)?.name !== 'AbortError') reportRequestFailure(operation, 'transport_error', { commerce });
+    if ((error as Error | null)?.name !== 'AbortError') reportRequestFailure(operation, 'transport_error', { commerce, route: path });
     throw error;
   }
   if (response.status >= 500 || (response.status >= 400 && operation !== 'api' && !['GET', 'HEAD'].includes(method))) {
     reportRequestFailure(operation, 'http_error', {
       status: response.status,
-      requestId: telemetryRequestId(response.headers.get('X-Request-ID')),
+      ...responseTelemetry(response.headers),
+      route: path,
       commerce,
     });
   }

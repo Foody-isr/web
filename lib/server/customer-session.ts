@@ -1,3 +1,4 @@
+import { responseTelemetry } from "@/lib/sentry";
 import { apiOriginForHost } from '@/lib/api-origin';
 import "server-only";
 
@@ -70,9 +71,12 @@ export function browserSafeResponse(response: Response): Response {
   const headers = new Headers({ "Cache-Control": "no-store" });
   const contentType = response.headers.get("content-type");
   if (contentType) headers.set("Content-Type", contentType);
-  const requestId = response.headers.get("X-Request-ID");
-  if (requestId && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(requestId)) {
-    headers.set("X-Request-ID", requestId);
+  const { requestId, userRef, entityType, entityRef } = responseTelemetry(response.headers);
+  if (requestId) headers.set("X-Request-ID", requestId);
+  if (userRef) headers.set("X-Foody-User-Ref", userRef);
+  if (entityType && entityRef) {
+    headers.set("X-Foody-Entity-Type", entityType);
+    headers.set("X-Foody-Entity-Ref", entityRef);
   }
   return new Response(response.body, { status: response.status, headers });
 }
