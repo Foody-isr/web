@@ -1,5 +1,6 @@
 import { apiOriginForHost } from '@/lib/api-origin';
 import { NextRequest, NextResponse } from 'next/server';
+import { reportServerFailure, responseTelemetry } from './lib/sentry';
 
 import {
   isFoodyHost,
@@ -34,7 +35,13 @@ async function resolveCustomDomain(domain: string): Promise<DomainResolution | n
       `${apiBase}/api/v1/public/restaurants/by-domain/${encodeURIComponent(cleanDomain)}`,
       { signal: AbortSignal.timeout(3000) }
     );
-    if (!res.ok) return null;
+    if (!res.ok) {
+      if (res.status >= 500) {
+        reportServerFailure(domain, '/api/v1/public/restaurants/:lookup', 'storefront_lookup_failed',
+          { ...responseTelemetry(res.headers), status: res.status });
+      }
+      return null;
+    }
     const data = await res.json();
     const slug = data.slug as string;
     if (!slug) return null;
@@ -45,6 +52,7 @@ async function resolveCustomDomain(domain: string): Promise<DomainResolution | n
     domainCache.set(cleanDomain, { ...resolution, expires: Date.now() + CACHE_TTL });
     return resolution;
   } catch {
+    reportServerFailure(domain, '/api/v1/public/restaurants/:lookup', 'storefront_lookup_failed', {});
     return null;
   }
 }
@@ -60,12 +68,17 @@ async function isPublicChainSlug(slug: string, host: string): Promise<boolean> {
       { cache: 'no-store', signal: AbortSignal.timeout(3000) },
     );
     const exists = res.ok;
+    if (res.status >= 500) {
+      reportServerFailure(host, '/api/v1/public/chains/:chain/order-entry', 'storefront_lookup_failed',
+        { ...responseTelemetry(res.headers), status: res.status });
+    }
     chainSlugCache.set(cacheKey, {
       exists,
       expires: Date.now() + (exists ? CACHE_TTL : NEGATIVE_CHAIN_TTL),
     });
     return exists;
   } catch {
+    reportServerFailure(host, '/api/v1/public/chains/:chain/order-entry', 'storefront_lookup_failed', {});
     return false;
   }
 }

@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "files": [
+    {
+      "path": "app/api/customer-api/[...path]/route.ts",
+      "sha256": "78c12d3aca0c0a47148f7361dd92058c96de50e5382933cea3d535ff88fa013f",
+      "baseSha256": "c8896a1e4f4083690e69a5abaa328e8ff4c55bd4fb35bd35934c5d0b80580898",
+      "features": [
+        "platform-api"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "The customer API proxy reports safe metadata for upstream server errors. Original response body, status and customer authorization keep their existing behavior."
+    },
+    {
+      "path": "lib/runtime-fetch.ts",
+      "sha256": "a89ab76ad0cca69f712db6a4b0a4c47c69689607385103bb63a9dd07e6b2a53a",
+      "baseSha256": "83f985f4c14914c8d51c6df377094ecfe3f65f307fb4ed3b122c92824075447c",
+      "features": [
+        "shared-runtime"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "The Web HTTP wrapper annotates its existing failed-request logs with vetted references and route labels, preserving outgoing requests, retries and UI error handling."
+    },
+    {
+      "path": "lib/sentry.ts",
+      "sha256": "332b2ca4d5051b77df0d1214c638685be2f027c329da90e5919eac1d0a453e3b",
+      "baseSha256": "eb33d515233364f2bf0be478b834ac9124efaa6f17a317307701a0d06e14e50d",
+      "features": [
+        "shared-runtime"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "This shared runtime filters internal production diagnostics and enriches safe error metadata. Guest flows, content and supported payment paths remain unchanged."
+    },
+    {
+      "path": "lib/server/customer-session.ts",
+      "sha256": "ffd9c3c1c0b854263eef4e50182f98c990effacfc9ea657f01b59de8612c20bb",
+      "baseSha256": "7c36aeeae355cc449e139587a1ca92f1ad195d8132ed47e02e5fe153c425bbbc",
+      "features": [
+        "shared-runtime"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "The proxy forwards only recognized opaque monitoring headers on existing browser responses. Session cookies, identity checks and public response bodies are unchanged."
+    },
+    {
+      "path": "services/api.ts",
+      "sha256": "8a939e57ac75b75791564d39e787f7c94f6336d9c42ea4232c060483518d8fd1",
+      "baseSha256": "bf4e175d99259579a59cc4c6ab254995516e3fe397f0b0a951300ebc171ae11f",
+      "features": [
+        "combos",
+        "guest-ordering",
+        "guest-catering",
+        "menu-product-photos",
+        "orders-internal-sumit-checkout",
+        "stancer-cash-guarantee",
+        "orders-events",
+        "customers-loyalty-program",
+        "customers-wallet-studio"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "Commerce telemetry uses response correlation headers alongside the existing events. Cart, order, charge and payment-link flows retain their observable behavior."
+    }
+  ]
+}

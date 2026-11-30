@@ -7,6 +7,7 @@ import { NextResponse } from "next/server";
 
 import { orderingTestProxyHeaders } from "@/lib/server/ordering-test-proxy";
 import { resolveCustomerAPIPath } from "@/lib/customer-api-proxy";
+import { reportServerFailure, responseTelemetry } from "@/lib/sentry";
 import {
   backendHeaders,
   boundedRequestBody,
@@ -74,6 +75,10 @@ async function proxy(
       redirect: "manual",
     },
   );
+  if (response.status >= 500) {
+    reportServerFailure(request.headers.get("host") ?? undefined, "/api/customer-api/:path", "upstream_api_failed",
+      { ...responseTelemetry(response.headers), status: response.status });
+  }
   return browserSafeResponse(response);
 }
 
