@@ -88,6 +88,7 @@ export function HeroBannerSection({ section, restaurant }: SectionProps) {
   const bg = getSectionBg(settings, "brand");
   const showMediaOverlay =
     Boolean(video_url || image_url) && heroMediaOverlayEnabled(settings);
+  const framedKitchenVideo = layout === "centered" && settings.theme_layout === "kitchen-story" && Boolean(video_url);
 
   // Text placement inside the banner. Horizontal from text_align (falls back to
   // the layout), vertical from vertical_align — together giving 9-way placement
@@ -300,34 +301,37 @@ export function HeroBannerSection({ section, restaurant }: SectionProps) {
     );
   }
 
+  const heroMedia = video_url ? (
+    <HeroVideo
+      src={video_url}
+      poster={image_url}
+      objectPosition={objectPosition}
+      contain={framedKitchenVideo}
+    />
+  ) : image_url ? (
+    <Image
+      data-editor-field="image_url"
+      framing={section.content.image_framing}
+      src={image_url}
+      alt={headline || "Hero banner"}
+      fill
+      className="object-cover"
+      style={{ objectPosition }}
+      sizes="100vw"
+      priority
+    />
+  ) : null;
+
   return (
     <section
-      className={`relative flex ${heightClasses[height] || heightClasses.medium} ${bg.className} overflow-hidden`}
+      className={`relative flex ${framedKitchenVideo ? "flex-col" : heightClasses[height] || heightClasses.medium} ${bg.className} overflow-hidden`}
       style={bg.style}
     >
       {bg.media}
-      {/* Content image (foreground hero image) */}
-      {video_url ? (
-        <HeroVideo
-          src={video_url}
-          poster={image_url}
-          objectPosition={objectPosition}
-        />
-      ) : image_url ? (
-        <Image
-          data-editor-field="image_url"
-          framing={section.content.image_framing} src={image_url}
-          alt={headline || "Hero banner"}
-          fill
-          className="object-cover"
-          style={{ objectPosition }}
-          sizes="100vw"
-          priority
-        />
-      ) : null}
-      {showMediaOverlay && <div className="absolute inset-0 bg-black/40" />}
+      {!framedKitchenVideo && heroMedia}
+      {showMediaOverlay && !framedKitchenVideo && <div className="absolute inset-0 bg-black/40" />}
       <div
-        className={`relative z-10 flex flex-col gap-4 w-full px-6 md:px-16 py-12 ${vClass} ${hClass}`}
+        className={`relative z-10 flex flex-col w-full px-6 md:px-16 ${vClass} ${hClass} ${framedKitchenVideo ? "gap-2 pt-7 pb-5 md:pt-9 md:pb-6" : "gap-4 py-12"}`}
       >
         {headline && settings.show_headline !== false && (
           <h1
@@ -374,6 +378,11 @@ export function HeroBannerSection({ section, restaurant }: SectionProps) {
           </Link>
         )}
       </div>
+      {framedKitchenVideo && (
+        <div className="relative mx-auto aspect-video w-full max-w-5xl overflow-hidden bg-black">
+          {heroMedia}
+        </div>
+      )}
     </section>
   );
 }
@@ -383,11 +392,13 @@ function HeroVideo({
   poster,
   objectPosition,
   hidePlaybackButton = false,
+  contain = false,
 }: {
   src: string;
   poster?: string;
   objectPosition: string;
   hidePlaybackButton?: boolean;
+  contain?: boolean;
 }) {
   const { t } = useI18n();
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -454,7 +465,7 @@ function HeroVideo({
         onPlaying={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
         onError={() => setPlaying(false)}
-        className="absolute inset-0 h-full w-full object-cover"
+        className={`absolute inset-0 h-full w-full ${contain ? "object-contain" : "object-cover"}`}
         style={{ objectPosition }}
       />
       <button

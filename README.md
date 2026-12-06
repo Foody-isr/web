@@ -500,6 +500,11 @@ The renderer advertises `component_animations: 1`; deploy API → web → admin.
 
 ## Campaign home pages
 
+Kitchen Story uses the standard homepage video hero. The bundled silent
+Margherita preview is adapted from [Pixabay video 353257 by flutie8211](https://pixabay.com/videos/ai-generated-pizza-food-italian-353257/)
+under the [Pixabay Content License](https://pixabay.com/service/license-summary/).
+`kitchen_story_video: 1` advertises the bundled video and poster to Admin.
+
 The existing `hero_banner` accepts the opt-in `campaign` layout. Its
 `content.slides` contains up to six panels with `id`, `image_url`, `video_url`,
 `image_alt`, `headline`, `subheadline`, `cta_text`, `cta_link`,

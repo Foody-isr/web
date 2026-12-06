@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "service": "foodyweb",
   "documentationRepository": "Foody-isr/landing",
-  "documentationRef": "6299c6fd66d251e652cada4e335acc4dec437535",
-  "documentationRevision": "b57d0dfe700867b6edb6e94738cbaef73f3fe8f4b013977665557ab2c19003dc",
+  "documentationRef": "7bb88baed72a24a2bc267b6034a9bafe33948a08",
+  "documentationRevision": "7c75fa1db41b8c486d6ad90e855c21da47d8a6eb9d96711c74f307cebb721a49",
   "articles": {
     "getting-started/first-login": {
       "feature": "account-access",
@@ -1038,15 +1038,15 @@
       "translations": {
         "en": {
           "path": "src/content/help/en/website-qr/design-and-branding.mdx",
-          "sha256": "6a04b175a9135c72ee340a73c056d7e918fd147ad2ce23ad1db3ad9ddeff82ef"
+          "sha256": "6598231eb91642b2374082bd151ef20aaafaefcc786283635d3fc6d37a0c2cdc"
         },
         "fr": {
           "path": "src/content/help/fr/website-qr/design-and-branding.mdx",
-          "sha256": "7ec9829a0b6e986b02725f7beea745e28e565ff66f8633f2e47e02333046592d"
+          "sha256": "26e110f45332beb2a6ca09eae37ed3a5211f311f68cf826ce24d1a5dafe16c18"
         },
         "he": {
           "path": "src/content/help/he/website-qr/design-and-branding.mdx",
-          "sha256": "c30938baafb6c8fa7f9f0e8c1d7282e6e7cacbd4c11cae749e799bbf7a521387"
+          "sha256": "5bfeecc8b60aad3ef340d81da5f9ec0256b1d61e47a11e64e5c98633ecd85ef5"
         }
       }
     },
@@ -1076,15 +1076,15 @@
       "translations": {
         "en": {
           "path": "src/content/help/en/website-qr/sections-and-media.mdx",
-          "sha256": "ce2059648c9a9c278dcb046209c8d2e51c7af669362280ce662a5ace6c4831ce"
+          "sha256": "707013f463c8483139cb196e072aa0d8bba62f206fc1a4561c056aa373f59356"
         },
         "fr": {
           "path": "src/content/help/fr/website-qr/sections-and-media.mdx",
-          "sha256": "09d157498172c14fec7bc34cd578335db268529f03775742de724eddafe6d5a4"
+          "sha256": "28b1361c44041bdef58c1447f27e18a2555f3fee538185ac50e52ee271b8c323"
         },
         "he": {
           "path": "src/content/help/he/website-qr/sections-and-media.mdx",
-          "sha256": "7550dbf63e2d5e6ab066b57f60664ed79ccde4107d509536c85e25ff0e7704d1"
+          "sha256": "e05fd63dbbd07c7a0d26c5d4eaf89dc3fd5c5ffcebabadad0f0753201378c6d6"
         }
       }
     },
@@ -3547,7 +3547,7 @@
       ]
     },
     "components/sections/HeroBannerSection.tsx": {
-      "sha256": "93aec81553b4d0d5482e9a539744e55c147ca79e1906e46cc15787f31b4e4c89",
+      "sha256": "67611f3eeae6a8920d5dd09b6575a96e8aefdb3eeaf46a50cc52e37953d42afa",
       "features": [
         "website-sections"
       ]
@@ -4530,7 +4530,7 @@
       ]
     },
     "lib/preview/websiteV3Capabilities.ts": {
-      "sha256": "0cff9b53f2428a67d74d56dd3f29e025f2c519eea6e5fa77e2d034aaacd2b85e",
+      "sha256": "6d07f0b4bb12e090dee51da816e80dae4fc00ecdeaec8c1a69482e4e13708275",
       "features": [
         "website-sections",
         "shared-runtime"

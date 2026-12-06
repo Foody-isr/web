@@ -24,6 +24,7 @@ export const WEBSITE_V3_PREVIEW_CAPABILITIES = {
   receipt_editor: 1,
   campaign_hero: 1,
   campaign_scroll_story: 1,
+  kitchen_story_video: 1,
   campaign_products: 1,
   campaign_layout_controls: 1,
   display_typography: 1,

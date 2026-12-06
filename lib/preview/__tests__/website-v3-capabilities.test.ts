@@ -29,6 +29,7 @@ test("website v3 capability endpoint advertises the complete renderer contract",
   assert.equal(WEBSITE_V3_PREVIEW_CAPABILITIES.web_story_player, 1);
   assert.equal(WEBSITE_V3_PREVIEW_CAPABILITIES.receipt_editor, 1);
   assert.equal(WEBSITE_V3_PREVIEW_CAPABILITIES.campaign_hero, 1);
+  assert.equal(WEBSITE_V3_PREVIEW_CAPABILITIES.kitchen_story_video, 1);
   assert.equal(WEBSITE_V3_PREVIEW_CAPABILITIES.campaign_products, 1);
   assert.equal(WEBSITE_V3_PREVIEW_CAPABILITIES.display_typography, 1);
   assert.equal(WEBSITE_V3_PREVIEW_CAPABILITIES.site_typography, 1);
@@ -56,4 +57,11 @@ test("the deploy contract cannot outlive the website v3 preview renderer", () =>
   assert.match(bridge, /WEBSITE_V3_READY/);
   assert.match(bridge, /WEBSITE_V3_APPLIED/);
   assert.match(bridge, /case "order"/);
+});
+
+test("the bundled Kitchen Story video and poster are deployable with the capability", () => {
+  const directory = resolve(process.cwd(), "public/theme-media/kitchen-story");
+  const video = readFileSync(resolve(directory, "margherita-hero.mp4"));
+  assert.equal(video.toString("ascii", 4, 8), "ftyp");
+  assert.equal(existsSync(resolve(directory, "margherita-hero.jpg")), true);
 });
