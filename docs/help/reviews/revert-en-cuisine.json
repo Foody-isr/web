@@ -1,0 +1,15 @@
+{
+  "reason": "This rollback removes the homepage-only scroll story stylesheet import. The order page styling and guest ordering behaviors are identical to the pre-theme release.",
+  "files": [
+    {
+      "path": "app/globals.css",
+      "sha256": "1b7b13f34d4f37f118ed4d4c19d26dd15578796db5b0d88488257594bca9bfd5",
+      "disposition": "no-user-impact",
+      "baseSha256": "443b474541e51d24d89bbb2e1c7c9d2f10406c2951fbaa1814bfc3382272a484",
+      "features": [
+        "guest-ordering",
+        "website-order-design"
+      ]
+    }
+  ]
+}
