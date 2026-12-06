@@ -1,0 +1,16 @@
+{
+  "reviewedAt": "2026-12-06",
+  "files": [
+    {
+      "path": "app/globals.css",
+      "baseSha256": "1b7b13f34d4f37f118ed4d4c19d26dd15578796db5b0d88488257594bca9bfd5",
+      "sha256": "443b474541e51d24d89bbb2e1c7c9d2f10406c2951fbaa1814bfc3382272a484",
+      "features": [
+        "website-order-design",
+        "guest-ordering"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "The added import is scoped to the Kitchen Story homepage classes. Existing order-page design controls, menus and checkout presentation use their previous selectors and behavior."
+    }
+  ]
+}
