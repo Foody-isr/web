@@ -2806,7 +2806,7 @@
       ]
     },
     "components/AIOrderAssistant.tsx": {
-      "sha256": "5c0272086dd08d8c87986e8b0e89f09cfe2dae3558ff939889bd369b4df99c82",
+      "sha256": "7d1ca90f51ed621df4164d3345090c689c55356fe954836386ec147c2a0d7aa9",
       "features": [
         "guest-ordering",
         "guest-ordering-assistant"
