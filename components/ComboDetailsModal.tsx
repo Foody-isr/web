@@ -38,6 +38,7 @@ function buildFixedSelections(combo: ComboMenu): ComboCartSelection[] {
 type Props = {
   websiteDesign?: WebsiteOrderDesign;
   combo: ComboMenu | null;
+  initialQuantity?: number;
   currency: string;
   onClose: () => void;
   /** Custom combos: tapping "Build your combo" enters the step drawer with the
@@ -66,6 +67,7 @@ type Props = {
  */
 export function ComboDetailsModal({
   combo,
+  initialQuantity = 1,
   currency,
   onClose,
   onStartCustom,
@@ -109,8 +111,8 @@ export function ComboDetailsModal({
   // Reset only when a DIFFERENT combo opens (keyed on id, not object identity),
   // so re-renders of the same combo don't wipe the guest's chosen quantity.
   useEffect(() => {
-    if (comboId != null) setQuantity(1);
-  }, [comboId]);
+    if (comboId != null) setQuantity(combo?.allowQuantity === false ? 1 : Math.min(10, Math.max(1, initialQuantity)));
+  }, [comboId, combo?.allowQuantity, initialQuantity]);
 
   const handleAddFixed = useCallback(() => {
     if (!combo || !onAddFixed) return;

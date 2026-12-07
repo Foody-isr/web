@@ -35,6 +35,7 @@ import {
 type Props = {
   /** Cart editing starts from the visitor’s existing choices. */
   initialLine?: CartLine;
+  initialQuantity?: number;
   confirmLabel?: string;
   websiteDesign?: WebsiteOrderDesign;
   orderingAvailable?: boolean;
@@ -98,7 +99,7 @@ const IMAGE_HEIGHT_PX = 280;
  * After the user scrolls past the image, a sticky title bar fades in at the
  * top showing the item name — matching the Wolt pattern in the screenshot.
  */
-export function ItemModal({ initialLine, confirmLabel, item, restaurantName, onClose, onAdd, leadNote, websiteDesign, orderingAvailable = true, previewMode = false, embedded = false, cartRestaurantId }: Props) {
+export function ItemModal({ initialLine, initialQuantity = 1, confirmLabel, item, restaurantName, onClose, onAdd, leadNote, websiteDesign, orderingAvailable = true, previewMode = false, embedded = false, cartRestaurantId }: Props) {
   const { money } = useCurrency();
   const { config: themeConfig, resolved: resolvedTheme } = useResolvedTheme();
   const websiteStyle = websiteDesign ? websiteItemAppearance(websiteDesign, {
@@ -194,7 +195,7 @@ export function ItemModal({ initialLine, confirmLabel, item, restaurantName, onC
 
   useEffect(() => {
     if (item) {
-      setQty(initialLine?.quantity ?? 1);
+      setQty(initialLine?.quantity ?? initialQuantity);
       setNote(initialLine?.note ?? "");
       setChoiceNotes(Object.fromEntries([
         ...(initialLine?.optionSelections ?? []).map(selection => [`identity-${selection.optionSetId}@${selection.selectionIndex}`, selection.note ?? ""]),
@@ -214,7 +215,7 @@ export function ItemModal({ initialLine, confirmLabel, item, restaurantName, onC
       setIdentityChoices(Object.fromEntries((initialLine?.optionSelections ?? []).map(s => [`${s.optionSetId}@${s.selectionIndex}`, s.optionId])));
       setTitleStuck(false);
     }
-  }, [item, initialLine]);
+  }, [item, initialLine, initialQuantity]);
 
   // Watch scroll inside the modal body — when the image has mostly scrolled
   // off, raise the sticky title bar.

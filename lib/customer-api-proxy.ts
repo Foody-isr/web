@@ -27,6 +27,9 @@ const ALLOWED_CUSTOMER_API_ROUTES: ReadonlyArray<{
   { method: "POST", pattern: /^orders\/\d+\/payment\/cibus$/ },
   { method: "DELETE", pattern: /^payment-methods\/\d+$/ },
   { method: "POST", pattern: /^ai\/order-chat$/ },
+  { method: "POST", pattern: /^ai\/order-advice$/ },
+  { method: "GET", pattern: /^sessions\/[a-f0-9-]{36}\/assistant-ideas$/ },
+  { method: "POST", pattern: /^sessions\/[a-f0-9-]{36}\/assistant-ideas$/ },
   { method: "POST", pattern: /^catering\/quotes$/ },
   {
     method: "POST",

@@ -7,6 +7,7 @@ import { CartLine, ComboCartSelection, MenuItem, MenuItemModifier } from "@/lib/
 import { lineTotal } from "@/lib/cart";
 import { cartItemQuantityLimit } from "@/lib/cart-availability";
 import { reportCommerceEvent } from "@/lib/sentry";
+import { recordOrderingFirstAdd } from "@/lib/assistant-metrics";
 
 type CartStore = {
   restaurantId?: string;
@@ -25,7 +26,8 @@ type CartStore = {
     selectedVariantPrice?: number,
     selectedVariantNote?: string,
     optionSelections?: import("@/lib/types").OptionSelection[],
-    sourceMenuId?: number
+    sourceMenuId?: number,
+    assistantPairing?: CartLine["assistantPairing"]
   ) => void;
   addCombo: (
     comboId: number,
@@ -70,7 +72,7 @@ export const useCartStore = create<CartStore>()(
           }
           return { restaurantId, currency };
         }),
-      addItem: (item, quantity, note, modifiers, selectedVariantId, selectedVariantName, selectedVariantPrice, selectedVariantNote, optionSelections, sourceMenuId) => {
+      addItem: (item, quantity, note, modifiers, selectedVariantId, selectedVariantName, selectedVariantPrice, selectedVariantNote, optionSelections, sourceMenuId, assistantPairing) => {
         const previous = get().lines;
         set((state) => {
           const nextQuantity = Math.min(Math.floor(quantity), cartItemQuantityLimit(item, state.lines));
@@ -79,6 +81,7 @@ export const useCartStore = create<CartStore>()(
             id: createLineId(),
             item,
             sourceMenuId,
+            ...(assistantPairing && { assistantPairing }),
             quantity: nextQuantity,
             note,
             modifiers,
@@ -142,7 +145,15 @@ export const useCartStore = create<CartStore>()(
           const limit = line.comboId != null ? Infinity : cartItemQuantityLimit(line.item, state.lines, lineId);
           const quantity = Math.min(Math.floor(line.quantity), limit);
           if (!Number.isFinite(quantity) || quantity <= 0) return {};
-          return { lines: state.lines.map((current) => current.id === lineId ? { ...line, sourceMenuId:line.sourceMenuId ?? current.sourceMenuId, quantity, id: lineId } : current) };
+          return {
+            lines: state.lines.map(current => current.id === lineId ? {
+              ...line,
+              sourceMenuId: line.sourceMenuId ?? current.sourceMenuId,
+              assistantPairing: line.assistantPairing ?? current.assistantPairing,
+              assistantModifier: line.assistantModifier ?? current.assistantModifier,
+              quantity, id: lineId,
+            } : current),
+          };
         }),
       removeItem: (lineId) =>
         set((state) => ({ lines: state.lines.filter((line) => line.id !== lineId) })),
@@ -163,6 +174,9 @@ export const useCartStore = create<CartStore>()(
 
 // Dropping the last line or changing restaurants ends this cart's address scope.
 useCartStore.subscribe((next, previous) => {
+  if (next.restaurantId && next.lines.length > 0 && previous.lines.length === 0) {
+    recordOrderingFirstAdd(next.restaurantId);
+  }
   if (previous.restaurantId && (previous.restaurantId !== next.restaurantId || (previous.lines.length > 0 && next.lines.length === 0))) {
     useWebsiteOrderStore.getState().clearRestaurant(previous.restaurantId);
   }

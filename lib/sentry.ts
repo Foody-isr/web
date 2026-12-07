@@ -297,6 +297,24 @@ function canReportBrowserLog(): boolean {
   return typeof window !== 'undefined' && !!Sentry.getClient() && isProductionTelemetryHost(window.location.hostname);
 }
 
+/** Aggregate ordering advice activity with fixed, non-identifying attributes. */
+export function reportAssistantMetric(
+  event: "visit" | "opened" | "shown" | "accepted" | "ordered" | "first_add",
+  mode?: "pickup" | "delivery" | "dine_in",
+  assisted?: boolean,
+  elapsed?: number,
+): void {
+  if (!canReportBrowserLog()) return;
+  const attributes = {
+    ...(mode ? { mode } : {}),
+    ...(assisted === undefined ? {} : { assisted }),
+  };
+  Sentry.metrics.count(`ordering_assistant.${event}`, 1, { attributes });
+  if (event === "first_add" && elapsed !== undefined) {
+    Sentry.metrics.distribution("ordering_assistant.time_to_first_add", elapsed, { unit: "millisecond", attributes });
+  }
+}
+
 /** Record a failure without passing the exception text or request bodies to the SDK. */
 export function reportRequestFailure(operation: Operation, outcome: Outcome, details: DiagnosticDetails = {}): void {
   if (!canReportBrowserLog()) return;

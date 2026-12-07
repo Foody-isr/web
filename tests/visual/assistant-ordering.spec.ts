@@ -1,0 +1,237 @@
+import { test, expect, type Page } from "@playwright/test";
+
+const api = process.env.FOODY_ASSISTANT_TEST_API ?? "http://127.0.0.1:43249";
+const dish = "Feuilleté épinards & feta";
+const title = { fr: "Assistant de commande", en: "Order assistant", he: "עוזר ההזמנות" };
+const ask = { fr: "Que me conseilles-tu ?", en: "What do you recommend?", he: "מה מומלץ להזמין?" };
+const add = { fr: "Ajouter au panier", en: "Add to cart", he: "הוספה לסל" };
+const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+2d1sAAAAASUVORK5CYII=", "base64");
+let fixture: { dish_id: number; lemon_id: number; menu_id: number; session_id: string };
+
+test.beforeAll(async ({ request }) => {
+  fixture = await (await request.get(`${api}/fixture`)).json();
+  if (process.env.FOODY_ASSISTANT_CONFIGURED_BY_ADMIN === "1") {
+    const { settings } = await (await request.get(`${api}/api/v1/restaurants/1/settings`)).json();
+    expect(settings.ai_assistant_catalog.pairings[0].item_id).toBe(fixture.lemon_id);
+    return;
+  }
+  const response = await request.put(`${api}/api/v1/restaurants/1/settings`, {
+    data: {
+      ai_assistant_enabled: true, ai_assistant_upsell: true, ai_assistant_auto_order: true,
+      ai_assistant_catalog: {
+        discovery: [fixture.dish_id],
+        pairings: [{
+          source_item_id: fixture.dish_id, item_id: fixture.lemon_id, alcohol_free: true,
+          reason: { fr: "Le citron apporte de la fraîcheur à la pâte dorée.", en: "Lemon freshens the pastry.", he: "הלימון מוסיף רעננות למאפה." },
+        }],
+        media: [{ item_id: fixture.dish_id, reveal: "/assistant-fixture/reveal.png", box: "/assistant-fixture/portion.png", plate: "/assistant-fixture/portion.png" }],
+      },
+    },
+  });
+  expect(response.ok()).toBeTruthy();
+});
+
+async function setup(page: Page, locale: keyof typeof title = "fr") {
+  await page.addInitScript(value => localStorage.setItem("foody-locale", value), locale);
+  await page.route("**/api/customer-auth/**", route => route.fulfill({ status: 401, json: {} }));
+  await page.route("**/assistant-fixture/*.png", route => route.fulfill({ body: pixel, contentType: "image/png" }));
+}
+
+async function openAssistant(page: Page, locale: keyof typeof title = "fr") {
+  await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
+  await page.getByRole("button", { name: title[locale], exact: true }).click();
+  return page.getByRole("dialog", { name: title[locale], exact: true });
+}
+
+async function prepareDelivery(page: Page) {
+  await page.addInitScript(() => sessionStorage.setItem("foody-website-cart-selection", JSON.stringify({
+    state: { selections: { "1": { orderType: "delivery", cataloguePage: "order", address: "10 rue de test" } } },
+    version: 0,
+  })));
+}
+
+async function waitForFirstCartLine(page: Page) {
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem("foody-cart") ?? "{}").state?.lines?.length === 1);
+}
+
+test("mobile pickup composes, prices and removes the pairing on the published page", async ({ page }, testInfo) => {
+  await setup(page);
+  await page.goto("/r/assistant-fixture/order?type=pickup&lang=fr");
+  await expect(page.getByRole("button", { name: title.fr, exact: true })).toBeVisible();
+  const started = Date.now();
+  const panel = await openAssistant(page);
+  await panel.getByRole("button", { name: ask.fr, exact: true }).click();
+  const card = panel.getByRole("article").filter({ hasText: dish });
+  await expect(card.getByRole("heading", { name: dish, exact: true })).toBeVisible();
+  await expect(panel.getByTestId("assistant-cart-total")).toHaveCount(0);
+  await card.getByRole("button", { name: new RegExp(add.fr) }).click();
+  await waitForFirstCartLine(page);
+  testInfo.annotations.push({ type: "first-add", description: `Assistant: 3 taps, ${Date.now() - started} ms to the first cart line` });
+  await expect(panel.getByTestId("assistant-cart-total")).toContainText("32");
+  await card.getByRole("button", { name: "Voir l’intérieur", exact: true }).press("Enter");
+  await expect(card.getByRole("img", { name: dish, exact: true })).toHaveAttribute("src", /reveal\.png/);
+  await card.getByRole("button", { name: "Voir l’emballage", exact: true }).click();
+  await expect(card.getByRole("img", { name: dish, exact: true })).toHaveAttribute("src", /portion\.png/);
+
+  const pairing = card.getByRole("button", { name: /Ajouter Citronnade/ });
+  await pairing.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
+  await expect(card.getByRole("img", { name: "Citronnade", exact: true })).toBeVisible();
+  await expect(panel.getByTestId("assistant-cart-total")).toContainText("44");
+  await panel.getByRole("button", { name: "Voir le panier", exact: true }).click();
+  const cart = page.getByRole("dialog", { name: /Votre panier/ });
+  await expect(cart.getByText("Citronnade", { exact: true })).toHaveCount(1);
+  await cart.getByRole("button", { name: /Augmenter.*Citronnade/ }).click();
+  await cart.getByRole("button", { name: "Fermer", exact: true }).click();
+  await expect(panel.getByTestId("assistant-cart-total")).toContainText("56");
+  await expect(card.getByText("Citronnade ×2", { exact: true })).toBeVisible();
+  await panel.getByRole("button", { name: "Voir le panier", exact: true }).click();
+  await cart.getByRole("button", { name: /Retirer.*Citronnade|Supprimer.*Citronnade/ }).click();
+  await cart.getByRole("button", { name: "Fermer", exact: true }).click();
+  await expect(card.getByRole("img", { name: "Citronnade", exact: true })).toHaveCount(0);
+  await expect(panel.getByTestId("assistant-cart-total")).toContainText("32");
+});
+
+for (const { mode, locale, addLabel } of [
+  { mode: "pickup", locale: "fr", addLabel: /Ajouter/ },
+  { mode: "delivery", locale: "en", addLabel: /Add/ },
+] as const) {
+  test(`classic ${mode} menu reaches the same first cart addition`, async ({ page }, testInfo) => {
+    await setup(page, locale);
+    if (mode === "delivery") await prepareDelivery(page);
+    await page.goto(`/r/assistant-fixture/order?type=${mode}&lang=${locale}`);
+    const item = page.locator(".website-order-menu").getByRole("button", { name: dish, exact: true });
+    await expect(item).toBeVisible();
+    const started = Date.now();
+    await item.click();
+    const modal = page.getByRole("dialog", { name: dish, exact: true });
+    await modal.locator("[data-item-part=footer]").getByRole("button", { name: addLabel }).click();
+    await waitForFirstCartLine(page);
+    testInfo.annotations.push({ type: "first-add", description: `Classic menu: 2 taps, ${Date.now() - started} ms to the first cart line` });
+  });
+}
+
+for (const locale of ["en", "he"] as const) {
+  test(`delivery uses its active mode, localized controls and direction in ${locale}`, async ({ page }, testInfo) => {
+    await setup(page, locale);
+    await prepareDelivery(page);
+    await page.goto(`/r/assistant-fixture/order?type=delivery&lang=${locale}`);
+    await expect(page.getByRole("button", { name: title[locale], exact: true })).toBeVisible();
+    const started = Date.now();
+    const panel = await openAssistant(page, locale);
+    const response = page.waitForRequest(request => request.url().includes("/ai/order-chat"));
+    await panel.getByRole("button", { name: ask[locale], exact: true }).click();
+    const payload = (await response).postDataJSON();
+    expect(payload).toMatchObject({ order_type: "delivery", locale });
+    expect(JSON.stringify(payload)).not.toContain("rue de test");
+    await expect(panel.getByRole("heading", { name: dish, exact: true })).toBeVisible();
+    await expect(panel).toHaveAttribute("dir", locale === "he" ? "rtl" : "ltr");
+    await panel.getByRole("button", { name: new RegExp(add[locale]) }).click();
+    await waitForFirstCartLine(page);
+    testInfo.annotations.push({ type: "first-add", description: `Assistant: 3 taps, ${Date.now() - started} ms to the first cart line` });
+    await expect(panel.getByTestId("assistant-cart-total")).toContainText("32");
+    const selection = await page.evaluate(() => JSON.parse(sessionStorage.getItem("foody-website-cart-selection") ?? "{}").state?.selections?.["1"]);
+    expect(selection).toMatchObject({ orderType: "delivery", address: "10 rue de test" });
+    expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBeTruthy();
+  });
+}
+
+test("precise quantity, budget swap, unknown allergy and provider downtime", async ({ page }) => {
+  await setup(page);
+  await page.goto("/r/assistant-fixture/order?type=pickup&lang=fr");
+  const panel = await openAssistant(page);
+  async function send(text: string) {
+    await panel.getByRole("textbox", { name: ask.fr, exact: true }).fill(text);
+    await panel.getByRole("button", { name: "Envoyer", exact: true }).click();
+  }
+  await send("Deux margheritas à emporter");
+  await expect(panel.getByRole("heading", { name: /2×Margherita/ })).toBeVisible();
+  await panel.getByRole("button", { name: new RegExp(add.fr) }).click();
+  await expect(panel.getByTestId("assistant-cart-total")).toContainText("84");
+  await panel.getByRole("button", { name: "Voir le panier", exact: true }).click();
+  const cart = page.getByRole("dialog", { name: /Votre panier/ });
+  await cart.getByRole("button", { name: /Retirer.*Margherita|Supprimer.*Margherita/ }).click();
+  await cart.getByRole("button", { name: "Fermer", exact: true }).click();
+  await send("On est deux, l’un est vegan, on veut partager et on a 100 ₪ en tout.");
+  await expect(panel.getByText("Total des plats").locator("..")).toContainText("62");
+  await panel.getByRole("article").filter({ hasText: "Salade de lentilles" }).getByRole("button", { name: "Changer ce plat" }).click();
+  await expect(panel.getByRole("heading", { name: "Lentilles au persil", exact: true })).toBeVisible();
+  await expect(panel.getByRole("heading", { name: "Carottes rôties", exact: true })).toBeVisible();
+  await expect(panel.getByText("Total des plats").locator("..")).toContainText("60");
+  await send("Je suis allergique au sésame, que me conseilles-tu ?");
+  await expect(panel.getByText("À confirmer avec le restaurant.", { exact: true })).toBeVisible();
+  await expect(panel.getByRole("article")).toHaveCount(0);
+  await send("panne_apitest");
+  await expect(panel.getByRole("alert")).toContainText("L’assistant est indisponible");
+  await panel.getByRole("button", { name: "Voir la carte", exact: true }).click();
+  await expect(page.locator(".website-order-menu").getByRole("button", { name: dish, exact: true })).toBeVisible();
+  await openAssistant(page);
+  await send("On est aussi allergiques aux fraises et au lait.");
+  await expect(panel.getByText("À confirmer avec le restaurant.", { exact: true })).toBeVisible();
+  await expect(panel.getByRole("article")).toHaveCount(0);
+});
+
+test("a sold-out pairing cannot change the cart or the photo", async ({ page, request }) => {
+  await setup(page);
+  await page.goto("/r/assistant-fixture/order?type=pickup&lang=fr");
+  const panel = await openAssistant(page);
+  await panel.getByRole("button", { name: ask.fr, exact: true }).click();
+  const pairing = panel.getByRole("button", { name: /Ajouter Citronnade/ });
+  await expect(pairing).toBeVisible();
+  expect((await request.post(`${api}/fixture/sell-out`)).ok()).toBeTruthy();
+  try {
+    await pairing.click();
+    await expect(panel.getByRole("alert")).toContainText("a changé");
+    await expect(panel.getByTestId("assistant-cart-total")).toHaveCount(0);
+    await expect(panel.getByRole("img", { name: "Citronnade" })).toHaveCount(0);
+  } finally {
+    await request.post(`${api}/fixture/sell-out?reset=true`);
+  }
+});
+
+test("disabling complementary suggestions preserves the dish and hides its pairing", async ({ page, request }) => {
+  const settings = `${api}/api/v1/restaurants/1/settings`;
+  expect((await request.put(settings, { data: { ai_assistant_upsell: false } })).ok()).toBeTruthy();
+  try {
+    await setup(page);
+    await page.goto("/r/assistant-fixture/order?type=pickup&lang=fr");
+    const panel = await openAssistant(page);
+    await panel.getByRole("button", { name: ask.fr, exact: true }).click();
+    await expect(panel.getByRole("heading", { name: dish, exact: true })).toBeVisible();
+    await expect(panel.getByRole("button", { name: /Ajouter Citronnade/ })).toHaveCount(0);
+    await panel.getByRole("button", { name: new RegExp(add.fr) }).click();
+    await expect(panel.getByTestId("assistant-cart-total")).toContainText("32");
+  } finally {
+    await request.put(settings, { data: { ai_assistant_upsell: true } });
+  }
+});
+
+test("QR table guests share an idea and confirm their own quantities", async ({ page, browser }) => {
+  const path = `/r/assistant-fixture/table/T1?sessionId=${fixture.session_id}&lang=fr`;
+  await setup(page);
+  await page.goto(path);
+  await page.getByPlaceholder("Entrez votre nom", { exact: true }).fill("Convive 1");
+  await page.getByRole("button", { name: /Rejoindre/ }).click();
+  const panel = await openAssistant(page);
+  await panel.getByRole("button", { name: ask.fr, exact: true }).click();
+  await panel.getByRole("button", { name: "Voir la portion", exact: true }).click();
+  await expect(panel.getByRole("img", { name: dish, exact: true })).toHaveAttribute("src", /portion\.png/);
+  await panel.getByRole("button", { name: "Ça me tente", exact: true }).click();
+  await expect(panel.getByText("Proposé à la table", { exact: true })).toBeVisible();
+  await expect(panel.getByTestId("assistant-cart-total")).toHaveCount(0);
+  const other = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  try {
+    await setup(other);
+    await other.goto(new URL(path, page.url()).href);
+    await other.getByPlaceholder("Entrez votre nom", { exact: true }).fill("Convive 2");
+    await other.getByRole("button", { name: /Rejoindre/ }).click();
+    const otherPanel = await openAssistant(other);
+    const board = otherPanel.getByRole("region", { name: "Les idées de la table" });
+    await board.getByRole("spinbutton", { name: `Quantité pour ${dish}` }).fill("2");
+    await board.getByRole("button", { name: add.fr, exact: true }).click();
+    await expect(other.getByRole("heading", { name: "Votre commande", exact: true })).toBeVisible();
+    await expect.poll(() => other.evaluate(() => JSON.parse(localStorage.getItem("foody-cart") ?? "{}").state?.lines?.[0]?.quantity)).toBe(2);
+    await expect(panel.getByTestId("assistant-cart-total")).toHaveCount(0);
+  } finally {
+    await other.close();
+  }
+});
