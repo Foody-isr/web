@@ -55,6 +55,7 @@ export function AIOrderCard({
   })[view] || media?.whole || item.image_url;
   const toggleView = (next: typeof view) => setView(current => current === next ? "whole" : next);
   const hasImage = Boolean(photo || media?.video);
+  const pairingPhotos = accessories.filter(entry => entry.imageUrl);
   const count = item.quantity ?? 1;
   const facts = item.facts;
 
@@ -64,6 +65,7 @@ export function AIOrderCard({
         {hasImage && (
           <div className="min-w-0">
             <div
+              data-testid="assistant-composition"
               className="relative aspect-[16/10] overflow-hidden bg-[#243c3d] sm:rounded-2xl"
               onTouchStart={event => {
                 const touch = event.touches[0];
@@ -83,8 +85,21 @@ export function AIOrderCard({
                 <video key={media.video} src={media.video} poster={photo} controls autoPlay muted playsInline preload="none"
                   aria-label={`${copy.clip} — ${item.name}`} className="size-full object-contain" />
               ) : photo ? (
-                // eslint-disable-next-line @next/next/no-img-element -- restaurant-supplied menu media
-                <img src={photo} alt={item.name} className="size-full object-cover" loading="lazy" />
+                <div className={`absolute inset-0 grid grid-rows-[minmax(0,1fr)] ${pairingPhotos.length ? "grid-cols-[minmax(0,7fr)_minmax(0,4fr)]" : "grid-cols-1"}`}>
+                  {/* eslint-disable-next-line @next/next/no-img-element -- restaurant-supplied menu media */}
+                  <img src={photo} alt={item.name} className="size-full object-cover" loading="lazy" />
+                  {pairingPhotos.length > 0 && (
+                    <div className="-ms-3 grid min-h-0 auto-rows-fr ltr:[mask-image:linear-gradient(to_right,transparent,black_0.75rem)] rtl:[mask-image:linear-gradient(to_left,transparent,black_0.75rem)]">
+                      {pairingPhotos.map(entry => (
+                        <div className="relative min-h-0 overflow-hidden" key={entry.id}>
+                          {/* eslint-disable-next-line @next/next/no-img-element -- actual cart product photo */}
+                          <img src={entry.imageUrl} alt={entry.name} className="size-full object-cover" loading="lazy" />
+                          {entry.quantity > 1 && <span className="absolute bottom-2 end-2 rounded-md bg-[#162c2f] px-1.5 text-xs">×{entry.quantity}</span>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               ) : null}
               {media?.reveal && view !== "video" && (
                 <button type="button" aria-pressed={view === "reveal"} onClick={() => toggleView("reveal")}
@@ -92,17 +107,6 @@ export function AIOrderCard({
                   <ArrowsRightLeftIcon aria-hidden className="size-4" />
                   {view === "reveal" ? copy.whole : copy.reveal}
                 </button>
-              )}
-              {view !== "video" && accessories.some(entry => entry.imageUrl) && (
-                <div className="absolute end-3 top-3 flex max-w-[48%] flex-wrap justify-end gap-1.5">
-                  {accessories.filter(entry => entry.imageUrl).map(entry => (
-                    <div className="relative size-16 overflow-hidden rounded-xl border-2 border-[#ecf7f3] bg-[#244144] shadow-md sm:size-20" key={entry.id}>
-                      {/* eslint-disable-next-line @next/next/no-img-element -- actual cart product photo */}
-                      <img src={entry.imageUrl} alt={entry.name} className="size-full object-cover" loading="lazy" />
-                      {entry.quantity > 1 && <span className="absolute bottom-0 end-0 rounded-ss-md bg-[#162c2f] px-1 text-xs">×{entry.quantity}</span>}
-                    </div>
-                  ))}
-                </div>
               )}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-x-2 px-2 pt-1 sm:px-0">

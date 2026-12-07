@@ -62,7 +62,13 @@ test("mobile pickup composes, prices and removes the pairing on the published pa
   const panel = await openAssistant(page);
   await panel.getByRole("button", { name: ask.fr, exact: true }).click();
   const card = panel.getByRole("article").filter({ hasText: dish });
-  await expect(card.getByRole("heading", { name: dish, exact: true })).toBeVisible();
+  const composition = card.getByTestId("assistant-composition");
+  const dishPhoto = composition.getByRole("img", { name: dish, exact: true });
+  const drinkPhoto = composition.getByRole("img", { name: "Citronnade", exact: true });
+  await expect(card.getByRole("heading", { name: dish, exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(card.getByRole("heading", { name: "À déguster avec", exact: true })).toBeVisible();
+  await expect(drinkPhoto).toHaveCount(0);
+  const soloPhoto = (await dishPhoto.boundingBox())!;
   await expect(panel.getByTestId("assistant-cart-total")).toHaveCount(0);
   await card.getByRole("button", { name: new RegExp(add.fr) }).click();
   await waitForFirstCartLine(page);
@@ -75,7 +81,12 @@ test("mobile pickup composes, prices and removes the pairing on the published pa
 
   const pairing = card.getByRole("button", { name: /Ajouter Citronnade/ });
   await pairing.evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
-  await expect(card.getByRole("img", { name: "Citronnade", exact: true })).toBeVisible();
+  await expect(drinkPhoto).toBeVisible();
+  const drink = (await drinkPhoto.boundingBox())!;
+  const main = (await dishPhoto.boundingBox())!;
+  expect(drink.x).toBeGreaterThan(main.x + main.width / 2);
+  expect(drink.height).toBeCloseTo(soloPhoto.height);
+  expect(drink.width).toBeGreaterThan(soloPhoto.width * 0.3);
   await expect(panel.getByTestId("assistant-cart-total")).toContainText("44");
   await panel.getByRole("button", { name: "Voir le panier", exact: true }).click();
   const cart = page.getByRole("dialog", { name: /Votre panier/ });
@@ -87,7 +98,8 @@ test("mobile pickup composes, prices and removes the pairing on the published pa
   await panel.getByRole("button", { name: "Voir le panier", exact: true }).click();
   await cart.getByRole("button", { name: /Retirer.*Citronnade|Supprimer.*Citronnade/ }).click();
   await cart.getByRole("button", { name: "Fermer", exact: true }).click();
-  await expect(card.getByRole("img", { name: "Citronnade", exact: true })).toHaveCount(0);
+  await expect(drinkPhoto).toHaveCount(0);
+  expect((await dishPhoto.boundingBox())!.width).toBeCloseTo(soloPhoto.width);
   await expect(panel.getByTestId("assistant-cart-total")).toContainText("32");
 });
 
