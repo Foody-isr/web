@@ -54,6 +54,25 @@ async function waitForFirstCartLine(page: Page) {
   await page.waitForFunction(() => JSON.parse(localStorage.getItem("foody-cart") ?? "{}").state?.lines?.length === 1);
 }
 
+test("the customer sees reply text while the recommendation is still streaming", async ({ page, request }) => {
+  await setup(page);
+  await page.goto("/r/assistant-fixture/order?type=pickup&lang=fr");
+  const panel = await openAssistant(page);
+  const opening = "Envie de croquant ?";
+  const reply = `${opening} Je vous propose le feuilleté aux épinards.`;
+  try {
+    await panel.getByRole("textbox", { name: ask.fr, exact: true }).fill("J’ai envie de quelque chose de croustillant.");
+    await panel.getByRole("button", { name: "Envoyer", exact: true }).click();
+    await expect(panel.getByText(opening, { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(panel.getByText(reply, { exact: true })).toHaveCount(0);
+    await expect(panel.getByRole("article")).toHaveCount(0);
+  } finally {
+    expect((await request.post(`${api}/fixture/finish-chat`)).ok()).toBeTruthy();
+  }
+  await expect(panel.getByText(reply, { exact: true })).toHaveCount(1);
+  await expect(panel.getByRole("heading", { name: dish, exact: true })).toBeVisible();
+});
+
 test("mobile pickup composes, prices and removes the pairing on the published page", async ({ page }, testInfo) => {
   await setup(page);
   await page.goto("/r/assistant-fixture/order?type=pickup&lang=fr");

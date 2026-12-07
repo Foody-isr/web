@@ -1,4 +1,5 @@
 import { recordOrderingConversion, usedOrderingAssistant } from "@/lib/assistant-metrics";
+import { assistantEventMediaType, readOrderAssistantStream } from "@/lib/order-assistant-stream";
 import { IMMEDIATE_GROUP_ID } from "@/lib/immediate-menu";
 import { readOrderLifecycleV2, type OrderLifecycleV2Read } from '@/lib/order-lifecycle-v2';
 import { checkedWalletCapabilities, checkedWalletAssertion, checkedGoogleWalletURL } from "@/lib/loyalty-wallet";
@@ -1195,17 +1196,24 @@ export async function sendAIOrderChat(scope: AIOrderScope, turn: {
   cart: AIChoice[];
   keep?: AIChoice[];
   replace_item_id?: number;
-}, signal?: AbortSignal): Promise<AIChatResponse> {
+}, signal?: AbortSignal, onText?: (text: string) => void): Promise<AIChatResponse> {
   const response = await fetch(
     `${CUSTOMER_API_PREFIX}/ai/order-chat?restaurant_id=${encodeURIComponent(scope.restaurantId)}`,
     {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(onText ? { Accept: assistantEventMediaType } : {}),
+      },
       credentials: "same-origin",
       body: JSON.stringify({ ...aiScopeBody(scope), ...turn, cart_only: true }),
       signal,
     },
   );
+  if (onText && response.ok && response.headers.get("content-type")?.split(";")[0] === assistantEventMediaType) {
+    if (!response.body) throw new Error("Missing assistant response");
+    return readOrderAssistantStream(response.body, onText);
+  }
   return handleResponse<AIChatResponse>(response);
 }
 
