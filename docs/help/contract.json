@@ -2813,7 +2813,7 @@
       ]
     },
     "components/AIOrderCard.tsx": {
-      "sha256": "c0f3b130a76990d93b9d43ab64b582af3ee82c48ae76677c32b0eb9a2a1598ff",
+      "sha256": "88b990033236658f56e3c487b758802a3a30968ba2604886cba962466f60f37d",
       "features": [
         "guest-ordering-assistant"
       ]
@@ -4421,7 +4421,7 @@
       ]
     },
     "lib/order-assistant-copy.ts": {
-      "sha256": "96f4c88e554177f8841fde623d496e83e21c0b202b13202e997edfd78457ae51",
+      "sha256": "cea9bfb80dbcdd6387e4ba81804246c808bb45bbb84c18ffb0327ba7cc895c71",
       "features": [
         "guest-ordering-assistant",
         "shared-runtime"
