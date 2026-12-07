@@ -60,7 +60,12 @@ test("mobile pickup composes, prices and removes the pairing on the published pa
   await expect(page.getByRole("button", { name: title.fr, exact: true })).toBeVisible();
   const started = Date.now();
   const panel = await openAssistant(page);
-  await panel.getByRole("button", { name: ask.fr, exact: true }).click();
+  const recommendation = panel.getByRole("button", { name: ask.fr, exact: true });
+  const mood = panel.getByRole("button", { name: "Léger et frais", exact: true });
+  const idleBackground = await mood.evaluate(button => getComputedStyle(button).backgroundColor);
+  await expect(recommendation).toHaveCSS("background-color", idleBackground);
+  await expect(panel.getByRole("article")).toHaveCount(0);
+  await recommendation.click();
   const card = panel.getByRole("article").filter({ hasText: dish });
   const composition = card.getByTestId("assistant-composition");
   const dishPhoto = composition.getByRole("img", { name: dish, exact: true });

@@ -1,6 +1,17 @@
 {
   "files": [
     {
+      "path": "components/AIOrderAssistant.tsx",
+      "sha256": "7d1ca90f51ed621df4164d3345090c689c55356fe954836386ec147c2a0d7aa9",
+      "disposition": "no-user-impact",
+      "reason": "The recommendation shortcut uses the same idle appearance as the other prompts. The French, English and Hebrew guides describe opening the assistant and choosing a prompt, which covers this presentation.",
+      "features": [
+        "guest-ordering",
+        "guest-ordering-assistant"
+      ],
+      "baseSha256": "5c0272086dd08d8c87986e8b0e89f09cfe2dae3558ff939889bd369b4df99c82"
+    },
+    {
       "path": "components/ComboDetailsModal.tsx",
       "sha256": "ccd3e2e407368a17eef11bcadfdd0925c15e4055898a5cbaa1731a3cb550f266",
       "disposition": "no-user-impact",

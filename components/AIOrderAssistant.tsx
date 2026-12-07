@@ -287,8 +287,9 @@ export function AIOrderAssistant({
             <div className="py-4 sm:py-7">
               <p className="mb-4 max-w-[26ch] text-pretty text-[1.65rem] font-extrabold leading-tight tracking-tight sm:text-3xl">{copy.intro}</p>
               <div className="flex flex-wrap gap-2">
-                <button type="button" className={primary} disabled={loading} onClick={() => void send(copy.recommend)}>{copy.recommend}</button>
-                {copy.moods.map(text => <button key={text} type="button" className={secondary} disabled={loading} onClick={() => void send(text)}>{text}</button>)}
+                {[copy.recommend, ...copy.moods].map(text => (
+                  <button key={text} type="button" className={secondary} disabled={loading} onClick={() => void send(text)}>{text}</button>
+                ))}
                 <button type="button" className={secondary} disabled={loading} onClick={() => void reorder()}>{t("aiStartReorder")}</button>
               </div>
             </div>
