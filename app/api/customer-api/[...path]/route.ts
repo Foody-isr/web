@@ -7,6 +7,7 @@ import { NextResponse } from "next/server";
 
 import { orderingTestProxyHeaders } from "@/lib/server/ordering-test-proxy";
 import { resolveCustomerAPIPath } from "@/lib/customer-api-proxy";
+import { assistantEventMediaType } from "@/lib/order-assistant-stream";
 import { reportServerFailure, responseTelemetry } from "@/lib/sentry";
 import {
   backendHeaders,
@@ -52,6 +53,8 @@ async function proxy(
   }
   const url = `${await customerAPIURL(path)}${request.nextUrl.search}`;
   const headers = await backendHeaders(request);
+  const streamAssistant = path === "ai/order-chat" && request.headers.get("accept") === assistantEventMediaType;
+  if (streamAssistant) headers.set("Accept", assistantEventMediaType);
   headers.set("X-Foody-Checkout-Domain", checkoutRequestHostname(request));
   if(path==="me/checkout-profile" && request.headers.has("x-foody-loyalty-account")) {
     const expected=loyaltyExpectedAccount(request.headers.get("x-foody-loyalty-account"));
@@ -73,13 +76,18 @@ async function proxy(
       body,
       cache: "no-store",
       redirect: "manual",
+      signal: streamAssistant ? request.signal : undefined,
     },
   );
   if (response.status >= 500) {
     reportServerFailure(request.headers.get("host") ?? undefined, "/api/customer-api/:path", "upstream_api_failed",
       { ...responseTelemetry(response.headers), status: response.status });
   }
-  return browserSafeResponse(response);
+  const safe = browserSafeResponse(response);
+  if (streamAssistant && safe.headers.get("content-type")?.split(";")[0] === assistantEventMediaType) {
+    safe.headers.set("Cache-Control", "no-store, no-transform");
+  }
+  return safe;
 }
 
 export const GET = proxy;

@@ -2375,7 +2375,7 @@
       ]
     },
     "app/api/customer-api/[...path]/route.ts": {
-      "sha256": "78c12d3aca0c0a47148f7361dd92058c96de50e5382933cea3d535ff88fa013f",
+      "sha256": "43f5a0cb54921cc184530343d72944c86f23fb4334fc94ebef778c3bfc33fc02",
       "features": [
         "platform-api"
       ]
@@ -2806,7 +2806,7 @@
       ]
     },
     "components/AIOrderAssistant.tsx": {
-      "sha256": "7d1ca90f51ed621df4164d3345090c689c55356fe954836386ec147c2a0d7aa9",
+      "sha256": "6c922b069718c0e6f447857ef16e484ebe948c0eadbae23d8f639dbbf4a79455",
       "features": [
         "guest-ordering",
         "guest-ordering-assistant"
@@ -4427,6 +4427,12 @@
         "shared-runtime"
       ]
     },
+    "lib/order-assistant-stream.ts": {
+      "sha256": "fc03cf3175f628326e9bceab157985d56aad34390440f4ca2667a2d5210d6a1f",
+      "features": [
+        "guest-ordering-assistant"
+      ]
+    },
     "lib/order-lifecycle-v2-presentation.ts": {
       "sha256": "697573e3dc95bda4db96456006eb9ed874bd4ad9736c320914d242a284a5495d",
       "features": [
@@ -5006,7 +5012,7 @@
       ]
     },
     "services/api.ts": {
-      "sha256": "e7006bf13acf0aa20ae4735ad2445377863406292cd4333b174328a93df01aa4",
+      "sha256": "3928da8762957b01c3ccd02372ca0e1b5cf4365f260202845643a66030906858",
       "features": [
         "combos",
         "guest-ordering",

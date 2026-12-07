@@ -58,6 +58,7 @@ export function AIOrderAssistant({
   const [messages, setMessages] = useState<AIChatMessage[]>([]);
   const [query, setQuery] = useState("");
   const [reply, setReply] = useState<AIChatResponse>();
+  const [replyInProgress, setReplyInProgress] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [quickSelected, setQuickSelected] = useState<string[]>([]);
@@ -140,7 +141,9 @@ export function AIOrderAssistant({
           replace_item_id: replace.id,
           keep: keep.map(item => ({ item_id: item.id, quantity: item.quantity ?? 1 })),
         } : {}),
-      }, controller.signal);
+      }, controller.signal, text => {
+        if (!controller.signal.aborted) setReplyInProgress(previous => previous + text);
+      });
       if (controller.signal.aborted) return;
       setMessages(previous => [...previous, { role: "assistant", content: next.message }]);
       if (replace) {
@@ -158,6 +161,7 @@ export function AIOrderAssistant({
     } finally {
       if (!controller.signal.aborted) {
         request.current = null;
+        setReplyInProgress("");
         setLoading(false);
       }
     }
@@ -306,7 +310,9 @@ export function AIOrderAssistant({
                 className={message.role === "user" ? "ms-auto max-w-[88%] rounded-2xl bg-[#2b4546] px-3 py-2 text-sm" : "max-w-[62ch] px-2 py-1 text-sm leading-relaxed"}
                 dir="auto">{message.content}</div>
             ))}
-            {loading && <p className="px-2 text-sm text-[#bce4dd]">{copy.loading}</p>}
+            {replyInProgress ? (
+              <p aria-hidden="true" dir="auto" className="max-w-[62ch] px-2 py-1 text-sm leading-relaxed">{replyInProgress}</p>
+            ) : loading && <p className="px-2 text-sm text-[#bce4dd]">{copy.loading}</p>}
             {error && <p className="px-2 text-sm text-[#ffdfb2]" role="alert">{error}</p>}
           </div>
           {!loading && (reply?.quick_replies?.length ?? 0) > 0 && (

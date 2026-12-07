@@ -1,0 +1,49 @@
+{
+  "files": [
+    {
+      "path": "app/api/customer-api/[...path]/route.ts",
+      "sha256": "43f5a0cb54921cc184530343d72944c86f23fb4334fc94ebef778c3bfc33fc02",
+      "disposition": "no-user-impact",
+      "reason": "The customer proxy forwards event-stream requests for the existing order chat. The documented ordering steps, restaurant scope and menu selection work through the same route.",
+      "features": [
+        "platform-api"
+      ],
+      "baseSha256": "78c12d3aca0c0a47148f7361dd92058c96de50e5382933cea3d535ff88fa013f"
+    },
+    {
+      "path": "components/AIOrderAssistant.tsx",
+      "sha256": "6c922b069718c0e6f447857ef16e484ebe948c0eadbae23d8f639dbbf4a79455",
+      "disposition": "no-user-impact",
+      "reason": "The assistant displays a reply as its text arrives and shows the cards at completion. The French, Hebrew and English guides already describe reading the reply and choosing a dish.",
+      "features": [
+        "guest-ordering",
+        "guest-ordering-assistant"
+      ],
+      "baseSha256": "7d1ca90f51ed621df4164d3345090c689c55356fe954836386ec147c2a0d7aa9"
+    },
+    {
+      "path": "lib/order-assistant-stream.ts",
+      "sha256": "fc03cf3175f628326e9bceab157985d56aad34390440f4ca2667a2d5210d6a1f",
+      "disposition": "no-user-impact",
+      "reason": "The event reader delivers reply text and the completed recommendation for the documented ordering assistant. Guests still use the existing prompts and available dishes."
+    },
+    {
+      "path": "services/api.ts",
+      "sha256": "3928da8762957b01c3ccd02372ca0e1b5cf4365f260202845643a66030906858",
+      "disposition": "no-user-impact",
+      "reason": "The ordering assistant accepts streamed text through its existing send action. The guides already explain sending a question, reading a recommendation and selecting a dish.",
+      "features": [
+        "combos",
+        "guest-ordering",
+        "guest-catering",
+        "menu-product-photos",
+        "orders-internal-sumit-checkout",
+        "stancer-cash-guarantee",
+        "orders-events",
+        "customers-loyalty-program",
+        "customers-wallet-studio"
+      ],
+      "baseSha256": "e7006bf13acf0aa20ae4735ad2445377863406292cd4333b174328a93df01aa4"
+    }
+  ]
+}
