@@ -322,6 +322,10 @@ export type OptionSelection = {
 };
 
 export type CartLine = {
+  /** Links an accepted assistant pairing to the main dish, using actual cart lines. */
+  assistantPairing?: { sourceItemId: number; sourceLineId?: string; pairingKey: string };
+  /** Tracks the advised choice so the product scene follows subsequent cart edits. */
+  assistantModifier?: { id: number; name: string; imageUrl?: string };
   sourceMenuId?: number;
   optionSelections?: OptionSelection[];
   id: string;

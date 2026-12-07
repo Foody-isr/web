@@ -1,3 +1,4 @@
+import { recordOrderingConversion, usedOrderingAssistant } from "@/lib/assistant-metrics";
 import { IMMEDIATE_GROUP_ID } from "@/lib/immediate-menu";
 import { readOrderLifecycleV2, type OrderLifecycleV2Read } from '@/lib/order-lifecycle-v2';
 import { checkedWalletCapabilities, checkedWalletAssertion, checkedGoogleWalletURL } from "@/lib/loyalty-wallet";
@@ -950,6 +951,7 @@ export function serializeCustomerOrder(payload: OrderPayload): string {
   
   return JSON.stringify({
       loyalty_reward: payload.loyaltyReward,
+      ...(usedOrderingAssistant(payload.restaurantId) && { guest_assistant_used: true }),
       order_source: orderSource,
       order_type: payload.orderType,
       session_id: payload.sessionId,
@@ -1050,6 +1052,7 @@ export async function createOrder(payload: OrderPayload, loyaltyOptions?: {accou
   }, failure);
   if (data?.order?.id != null) {
     reportCommerceEvent('order.created', telemetry);
+    recordOrderingConversion(payload.restaurantId);
     const provider = commerceProvider(data.order.payment_method);
     reportCommercePaymentLink(data.payment_url, { ...telemetry, provider }, data.payment_page_unavailable === true);
   } else {
@@ -1093,107 +1096,160 @@ export interface AIChatMessage {
   content: string;
 }
 
+export interface AIProductMedia {
+  whole?: string;
+  reveal?: string;
+  plate?: string;
+  box?: string;
+  video?: string;
+}
+
 export interface AISuggestedItem {
   id: number;
   name: string;
   description: string;
   price: number;
-  imageUrl: string;
+  image_url?: string;
   available: boolean;
   reason?: string;
+  quantity?: number;
+  quick_add?: boolean;
+  facts?: {
+    ingredients?: { name: string; removable: boolean }[];
+    allergens?: string[];
+    may_contain?: string[];
+    complete: boolean;
+  };
+  media?: AIProductMedia;
+  portion?: string;
+  vegan?: boolean;
 }
 
-export interface AIPlacedOrder {
-  orderId: number;
-  total: number;
-  currency: string;
-  paymentUrl?: string;
-  status: string;
-}
+export type AIAdviceNeeds = {
+  budget_minor?: number;
+  vegan?: boolean;
+  allergens?: string[];
+  unknown_allergy?: boolean;
+  alcohol_free?: boolean;
+};
 
-export interface AIChatResponse {
+export type AIChoice = {
+  item_id: number;
+  quantity: number;
+  variant_id?: number;
+  modifiers?: { modifier_id: number; selection_index?: number; applied: boolean; operator?: string }[];
+  options?: { option_set_id: number; option_id: number; selection_index: number }[];
+};
+
+export type AIPairing = {
+  key: string;
+  source_id: number;
+  item?: AISuggestedItem;
+  modifier_id?: number;
+  remove_ids?: number[];
+  image_url?: string;
+  name: string;
+  reason: string;
+  format?: string;
+  price_minor: number;
+  alcohol_free: boolean;
+  chef: boolean;
+};
+
+export type AIChatResponse = {
   message: string;
-  suggestedItems: AISuggestedItem[];
-  order?: AIPlacedOrder;
-  /** tappable answer choices the assistant offers for its current question */
-  quickReplies: string[];
-  /** how many of quickReplies the guest may pick. max>1 = multi-select. */
-  quickReplyMin: number;
-  quickReplyMax: number;
-  /** when set, the app should open its deterministic combo step-picker for this
-   *  combo's menu item id (the assistant handed combo configuration to the UI). */
-  configureComboId?: number;
+  suggested_items?: AISuggestedItem[];
+  quick_replies?: string[];
+  quick_reply_min?: number;
+  quick_reply_max?: number;
+  needs?: AIAdviceNeeds;
+  meal_total_minor?: number;
+  pairings?: AIPairing[];
+  needs_confirmation?: boolean;
+  can_add?: boolean;
+};
+
+export type AIOrderScope = {
+  restaurantId: string;
+  orderType: OrderType;
+  locale: string;
+  menuId?: number;
+  visibleItemIds: number[];
+  sessionId?: string;
+};
+
+function aiScopeBody(scope: AIOrderScope) {
+  return {
+    order_type: scope.orderType,
+    locale: scope.locale,
+    menu_id: scope.menuId,
+    visible_item_ids: scope.visibleItemIds,
+    session_id: scope.sessionId,
+  };
 }
 
-/**
- * Send a turn to the guest-facing AI ordering assistant. The server is
- * stateless between calls, so `history` carries the prior conversation and
- * `message` is the new user turn. Returns the assistant reply plus any rich
- * item cards or placed-order/payment info produced by its tools.
- */
-export async function sendAIOrderChat(params: {
-  restaurantId: string;
+/** Request a recommendation from the current menu without exposing checkout details. */
+export async function sendAIOrderChat(scope: AIOrderScope, turn: {
   message: string;
   history: AIChatMessage[];
-  orderType?: OrderType;
-  /** foodyweb UI locale (en | he | fr) — the assistant replies in it */
-  locale?: string;
-  /** active carte id — scopes suggestions to the menu the guest is viewing */
-  menuId?: number;
-  /** exact item ids visible on the page now — hard allowlist for the assistant */
-  visibleItemIds?: number[];
-}): Promise<AIChatResponse> {
-  const res = await fetch(
-    `${CUSTOMER_API_PREFIX}/ai/order-chat?restaurant_id=${params.restaurantId}`,
+  cart: AIChoice[];
+  keep?: AIChoice[];
+  replace_item_id?: number;
+}, signal?: AbortSignal): Promise<AIChatResponse> {
+  const response = await fetch(
+    `${CUSTOMER_API_PREFIX}/ai/order-chat?restaurant_id=${encodeURIComponent(scope.restaurantId)}`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "same-origin",
-      body: JSON.stringify({
-        message: params.message,
-        history: params.history,
-        order_type: params.orderType,
-        locale: params.locale,
-        menu_id: params.menuId,
-        visible_item_ids: params.visibleItemIds,
-      }),
-    }
+      body: JSON.stringify({ ...aiScopeBody(scope), ...turn, cart_only: true }),
+      signal,
+    },
   );
-  const data = await handleResponse<{
-    message: string;
-    suggested_items?: any[];
-    order?: any;
-    quick_replies?: string[];
-    quick_reply_min?: number;
-    quick_reply_max?: number;
-    configure_combo_id?: number;
-  }>(res);
-  return {
-    message: data.message ?? "",
-    suggestedItems: (data.suggested_items ?? []).map((s) => ({
-      id: Number(s.id),
-      name: s.name ?? "",
-      description: s.description ?? "",
-      price: Number(s.price ?? 0),
-      imageUrl: s.image_url ?? "",
-      available: s.available !== false,
-      reason: s.reason || undefined,
-    })),
-    quickReplies: (data.quick_replies ?? []).filter((q): q is string => typeof q === "string"),
-    quickReplyMin: Number(data.quick_reply_min ?? 0),
-    quickReplyMax: Number(data.quick_reply_max ?? 1),
-    configureComboId: data.configure_combo_id ? Number(data.configure_combo_id) : undefined,
-    order: data.order
-      ? {
-          orderId: Number(data.order.order_id),
-          total: Number(data.order.total ?? 0),
-          currency: data.order.currency ?? CURRENCY_CODE,
-          paymentUrl: data.order.payment_url || undefined,
-          status: data.order.status ?? "created",
-        }
-      : undefined,
-  };
+  return handleResponse<AIChatResponse>(response);
 }
+
+/** Recheck a product and pairings against current availability, choices and prices. */
+export async function fetchAIOrderAdvice(scope: AIOrderScope, selection: {
+  choice: AIChoice;
+  cart: AIChoice[];
+  needs?: AIAdviceNeeds;
+  suggested_pairing_ids?: number[];
+}, signal?: AbortSignal): Promise<{ item: AISuggestedItem; pairings: AIPairing[] | null; can_add: boolean }> {
+  const response = await fetch(
+    `${CUSTOMER_API_PREFIX}/ai/order-advice?restaurant_id=${encodeURIComponent(scope.restaurantId)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({ ...aiScopeBody(scope), ...selection }),
+      signal,
+    },
+  );
+  return handleResponse(response);
+}
+
+function tableIdeasURL(scope: AIOrderScope) {
+  const query = new URLSearchParams({ restaurant_id: scope.restaurantId, menu_id: String(scope.menuId ?? "") });
+  return `${CUSTOMER_API_PREFIX}/sessions/${encodeURIComponent(scope.sessionId ?? "")}/assistant-ideas?${query}`;
+}
+
+/** Fetch shared ideas for the current table and menu. */
+export async function fetchAssistantTableIdeas(scope: AIOrderScope, signal?: AbortSignal): Promise<number[]> {
+  const response = await fetch(tableIdeasURL(scope), { cache: "no-store", signal });
+  return (await handleResponse<{ item_ids: number[] }>(response)).item_ids;
+}
+
+/** Share an idea at the table without changing the guest's cart. */
+export async function shareAssistantTableIdea(scope: AIOrderScope, guestId: string, itemId: number): Promise<void> {
+  const response = await fetch(tableIdeasURL(scope), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ guest_id: guestId, item_id: itemId }),
+  });
+  if (!response.ok) throw new Error("Could not share table idea");
+}
+
 
 /**
  * Read one order from the public endpoint.

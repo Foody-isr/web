@@ -16,6 +16,8 @@ import { GroupTabs } from "@/components/CategoryTabs";
 import { CategoryDrawer, CategorySidebar } from "@/components/CategorySidebar";
 import { CartDrawer } from "@/components/CartDrawer";
 import { AIOrderAssistant, AIProactivePrompt } from "@/components/AIOrderAssistant";
+import { startOrderingJourney } from "@/lib/assistant-metrics";
+import { reportAssistantMetric } from "@/lib/sentry";
 import { ComboDetailsModal } from "@/components/ComboDetailsModal";
 import { ComboProgressBar } from "@/components/ComboProgressBar";
 import { AnimatePresence, motion } from "framer-motion";
@@ -73,7 +75,8 @@ import {
   usePreviewMode,
 } from "@/lib/preview-mode";
 import { hasLeadingVisibleHero } from "@/lib/websiteV3Rendering";
-import { MenuItem, MenuResponse, OrderType, Restaurant, ComboMenu, ComboCartSelection, WebsiteSection } from "@/lib/types";
+import { CartLine, MenuItem, MenuResponse, OrderType, Restaurant, ComboMenu, ComboCartSelection, WebsiteSection } from "@/lib/types";
+import { orderAssistantCopy } from "@/lib/order-assistant-copy";
 import {
   clampComboQuantity,
   firstChoiceStepIdx,
@@ -830,25 +833,6 @@ export function OrderExperience({
     [activeMenuItems]
   );
 
-  // Combos on the active carte, keyed by numeric id — lets the AI assistant
-  // drive a deterministic step-picker from real menu data instead of relying on
-  // the model to list the options.
-  const aiCombos = useMemo(() => {
-    const map: Record<number, MenuItem> = {};
-    for (const it of activeMenuItems) {
-      const id = Number(it.id);
-      if (
-        Number.isFinite(id) &&
-        it.itemType === "combo" &&
-        it.comboSteps &&
-        it.comboSteps.length > 0
-      ) {
-        map[id] = it;
-      }
-    }
-    return map;
-  }, [activeMenuItems]);
-
   const [activeGroup, setActiveGroup] = useState<string>("");
   const [selectedItem, setSelectedItem] = useState<MenuItem | null>(null);
   const interactivePreview = useRef(false);
@@ -900,8 +884,13 @@ export function OrderExperience({
   }, []);
   const [aiOpen, setAiOpen] = useState(false);
   const [aiNudgeOpen, setAiNudgeOpen] = useState(false);
+  const [assistantPicker, setAssistantPicker] = useState<{ quantity: number; link?: CartLine["assistantPairing"] } | null>(null);
+  const cartFromAssistant = useRef(false);
   const aiNudgedRef = useRef(false);
   const aiOpenRef = useRef(false);
+  useEffect(() => {
+    if (!isPreview) startOrderingJourney(restaurantId, orderType);
+  }, [isPreview, restaurantId, orderType]);
   useEffect(() => {
     aiOpenRef.current = aiOpen;
   }, [aiOpen]);
@@ -909,7 +898,7 @@ export function OrderExperience({
   // Proactive AI prompt: show a centered "can I help you?" nudge immediately or
   // after a delay (only if the cart is still empty), per restaurant settings.
   useEffect(() => {
-    if ((!restaurant.aiAssistantEnabled)) return;
+    if (!restaurant.aiAssistantEnabled || isPreview) return;
     const trigger = restaurant.aiAssistantTrigger ?? "manual";
     if (trigger === "manual") return;
 
@@ -941,6 +930,7 @@ export function OrderExperience({
     restaurant.aiAssistantTrigger,
     restaurant.aiAssistantTriggerDelay,
     restaurantId,
+    isPreview,
   ]);
   const [searchQuery, setSearchQuery] = useState("");
   const [isScrolling, setIsScrolling] = useState(false);
@@ -1179,7 +1169,9 @@ export function OrderExperience({
     selectedVariantNote?: string,
     optionSelections?: import("@/lib/types").OptionSelection[],
   ) => {
-    addItem(item, quantity, note, modifiers, selectedVariantId, selectedVariantName, selectedVariantPrice, selectedVariantNote, optionSelections, (item.groupId === IMMEDIATE_GROUP_ID) ? undefined : activeMenuId ?? undefined);
+    const priorLines = useCartStore.getState().lines;
+    addItem(item, quantity, note, modifiers, selectedVariantId, selectedVariantName, selectedVariantPrice, selectedVariantNote, optionSelections, (item.groupId === IMMEDIATE_GROUP_ID) ? undefined : activeMenuId ?? undefined, assistantPicker?.link);
+    if (assistantPicker?.link && useCartStore.getState().lines !== priorLines) reportAssistantMetric("accepted", orderType);
     setJustAddedId(item.id);
   };
 
@@ -1999,10 +1991,15 @@ export function OrderExperience({
         previewMode={isWebsiteOrder && isPreview}
         orderingAvailable={!isWebsiteOrder || (isRestaurantOpen && !isPreview)}
         item={selectedItem}
+        initialQuantity={assistantPicker?.quantity}
         restaurantName={restaurant.name}
         leadNote={leadNoteFor(selectedItem)}
         onClose={() => {
           setSelectedItem(null);
+          if (assistantPicker) {
+            setAssistantPicker(null);
+            setAiOpen(true);
+          }
           if (typeof window !== "undefined") {
             const url = new URL(window.location.href);
             if (url.searchParams.has("item") || url.searchParams.has("lang")) {
@@ -2162,8 +2159,12 @@ export function OrderExperience({
       <ComboDetailsModal
         websiteDesign={isWebsiteOrder ? websiteDesign : undefined}
         combo={detailsCombo}
+        initialQuantity={assistantPicker?.quantity}
         currency={menu.currency}
-        onClose={() => setDetailsCombo(null)}
+        onClose={() => {
+          setDetailsCombo(null);
+          setAssistantPicker(null);
+        }}
         onStartCustom={startCombo}
         onAddFixed={addFixedCombos}
       />
@@ -2204,7 +2205,13 @@ export function OrderExperience({
         cartInteraction={cartInteraction}
         restaurantId={restaurantId}
         isolatePreview={builderPreview}
-        onClose={() => setCartOpen(false)}
+        onClose={() => {
+          setCartOpen(false);
+          if (cartFromAssistant.current) {
+            cartFromAssistant.current = false;
+            setAiOpen(true);
+          }
+        }}
         currency={menu.currency}
         onCheckout={startCheckout}
         minimumOrderDelivery={restaurant.minimumOrderDelivery ?? 0}
@@ -2320,7 +2327,7 @@ export function OrderExperience({
 
       {/* AI ordering assistant launcher — placed opposite the cart, lifted
           above the bottom cart dock when it's showing so they never overlap. */}
-      {restaurant.aiAssistantEnabled && !selectedItem && !isComboMode && !orderDetailsOpen && !aiOpen && (
+      {restaurant.aiAssistantEnabled && !isPreview && !selectedItem && !isComboMode && !orderDetailsOpen && !aiOpen && !cartOpen && (
         <button
           onClick={() => setAiOpen(true)}
           className="fixed left-6 rtl:left-auto rtl:right-6 z-50 w-14 h-14 rounded-full text-white shadow-lg flex items-center justify-center transition-transform hover:scale-105 active:scale-95"
@@ -2331,13 +2338,13 @@ export function OrderExperience({
             // to the plain margin when none is.
             bottom: "calc(1.5rem + var(--bottom-dock-h, 0px))",
           }}
-          aria-label={t("aiAssistant") || "AI ordering assistant"}
+          aria-label={orderAssistantCopy(locale).title}
         >
           <span className="text-2xl leading-none">✨</span>
         </button>
       )}
 
-      {restaurant.aiAssistantEnabled && (
+      {restaurant.aiAssistantEnabled && !isPreview && (
         <AIProactivePrompt
           open={aiNudgeOpen && !aiOpen && !selectedItem && !isComboMode && !orderDetailsOpen}
           restaurantName={restaurant.name}
@@ -2349,17 +2356,33 @@ export function OrderExperience({
         />
       )}
 
-      <AIOrderAssistant
-        open={aiOpen}
-        onClose={() => setAiOpen(false)}
-        restaurantId={restaurantId}
-        restaurantName={restaurant.name}
-        orderType={orderType}
-        currency={menu.currency}
-        menuId={activeMenuId ?? undefined}
-        visibleItemIds={visibleItemIds}
-        combos={aiCombos}
-      />
+      {restaurant.aiAssistantEnabled && !isPreview && (
+        <AIOrderAssistant
+          key={`${restaurantId}:${activeMenuId}:${orderType}:${sessionId ?? ""}:${locale}`}
+          open={aiOpen}
+          onClose={() => setAiOpen(false)}
+          onCart={() => {
+            cartFromAssistant.current = true;
+            setAiOpen(false);
+            setCartOpen(true);
+          }}
+          onConfigure={(item, quantity, link) => {
+            setAiOpen(false);
+            setAssistantPicker({ quantity, link });
+            handleItemClick(item);
+          }}
+          restaurantId={restaurantId}
+          restaurantName={restaurant.name}
+          orderType={orderType}
+          currency={menu.currency}
+          menuId={activeMenuId ?? undefined}
+          visibleItemIds={visibleItemIds}
+          items={activeMenuItems}
+          orderingAvailable={isRestaurantOpen && !isComboMode}
+          sessionId={isDineIn && tableSession.status === "active" ? sessionId : undefined}
+          guestId={isDineIn && tableSession.status === "active" ? tableSession.guestId ?? undefined : undefined}
+        />
+      )}
 
       {/* Table Session - Guest Join Modal */}
       {isDineIn && (

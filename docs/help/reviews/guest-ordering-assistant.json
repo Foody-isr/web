@@ -1,0 +1,98 @@
+{
+  "files": [
+    {
+      "path": "components/ComboDetailsModal.tsx",
+      "sha256": "ccd3e2e407368a17eef11bcadfdd0925c15e4055898a5cbaa1731a3cb550f266",
+      "disposition": "no-user-impact",
+      "reason": "The assistant passes the guest's requested quantity into the standard combo modal. Opening a combo from the ordinary menu still starts with one and uses the existing options, limits and pricing.",
+      "features": [
+        "combos"
+      ],
+      "baseSha256": "e53b79f34b29358e97590b8fe0e6825979b1595187287e2e06900e1f8b7ffbe2"
+    },
+    {
+      "path": "components/ItemModal.tsx",
+      "sha256": "06e860cdbddbfee80fa03a1c74fda43f79280768944719a56dec2313be82ca57",
+      "disposition": "no-user-impact",
+      "reason": "The order assistant may supply its recommended quantity to the existing item modal. Ordinary item entry, editing a cart line, customization, product photos, published design and note requirements use the existing behavior.",
+      "features": [
+        "menu-categories-and-items",
+        "menu-creating-a-menu-item",
+        "menu-ingredients-and-portions",
+        "menu-menus-and-groups",
+        "menu-modifiers",
+        "menu-product-photos",
+        "menu-variants-and-sizes",
+        "website-order-design",
+        "website-sections"
+      ],
+      "baseSha256": "4c8666260f5c4fc203734dcaa956cd256a24e76a951007824b3aa1cd55de8a11"
+    },
+    {
+      "path": "components/OrderExperience.tsx",
+      "sha256": "9960dce56e597e2619b5f8d60095b4c0b309d726f532cbb7e37507df27971bd4",
+      "disposition": "no-user-impact",
+      "reason": "The order experience passes the active menu and session into the documented assistant and reopens it from its cart or product entry. Published navigation, classic combo construction and event-order eligibility use existing flows.",
+      "features": [
+        "combos",
+        "orders-events",
+        "website-navigation"
+      ],
+      "baseSha256": "64e1c1bbb71ba25bd1d752da21c5cacb0d551c474adb76b431c44c5bfec396ce"
+    },
+    {
+      "path": "lib/customer-api-proxy.ts",
+      "sha256": "f0cbb16350171e126756ff872f8cdf57ada59800a34fff00ff76ebb21a902414",
+      "disposition": "no-user-impact",
+      "reason": "The customer proxy adds explicit routes for assistant advice and shared table ideas. Existing payment, loyalty and order-history routes keep their path, methods and forwarding behavior.",
+      "features": [
+        "customers-loyalty-program",
+        "customers-wallet-studio",
+        "guest-account-tracking"
+      ],
+      "baseSha256": "790d4e79f82dd398968c1bd6e0c01007a64940125feb366ab4943eb980be2fc8"
+    },
+    {
+      "path": "lib/types.ts",
+      "sha256": "2f545fef40bb8e33c20aeacf4d08ba73599d0467f3e8d3f83dc6529da06e0ee2",
+      "disposition": "no-user-impact",
+      "reason": "The cart line type carries optional metadata linking actual cart lines to an assistant composition. Existing menu product, combo, loyalty, event and payment contracts retain their existing fields and semantics.",
+      "features": [
+        "combos",
+        "customers-loyalty-program",
+        "menu-product-photos",
+        "menu-variants-and-sizes",
+        "orders-events",
+        "stancer-cash-guarantee"
+      ],
+      "baseSha256": "61e0dc754804909f5b758b18bf56ad61b1d2fabaa2137ef50715942c8495eb80"
+    },
+    {
+      "path": "services/api.ts",
+      "sha256": "e7006bf13acf0aa20ae4735ad2445377863406292cd4333b174328a93df01aa4",
+      "disposition": "no-user-impact",
+      "reason": "The Web client connects to the updated ordering assistant and adds a boolean usage attribute to the usual order wire for analytics. Existing merchandise, catering, account, loyalty and payment request handling retain their procedures.",
+      "features": [
+        "combos",
+        "customers-loyalty-program",
+        "customers-wallet-studio",
+        "guest-catering",
+        "menu-product-photos",
+        "orders-events",
+        "orders-internal-sumit-checkout",
+        "stancer-cash-guarantee"
+      ],
+      "baseSha256": "8a939e57ac75b75791564d39e787f7c94f6336d9c42ea4232c060483518d8fd1"
+    },
+    {
+      "path": "store/useCartStore.ts",
+      "sha256": "c6a75a0139d56b8fe62543e56eb183d1c529695e71809c3118b5b96d45eb30ec",
+      "disposition": "no-user-impact",
+      "reason": "The cart preserves optional assistant links during normal edits and reports the first real cart addition. Event, combination, quantity update and checkout operations retain their existing pricing and state transitions.",
+      "features": [
+        "orders-events"
+      ],
+      "baseSha256": "13c14d5e5a768984c6a9474081056db51f9aaabbd858fdddeb737aea2f794f48"
+    }
+  ]
+}
