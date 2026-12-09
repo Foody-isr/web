@@ -61,7 +61,7 @@ test("the customer sees reply text while the recommendation is still streaming",
   const opening = "Envie de croquant ?";
   const reply = `${opening} Je vous propose le feuilleté aux épinards.`;
   try {
-    await panel.getByRole("textbox", { name: ask.fr, exact: true }).fill("J’ai envie de quelque chose de croustillant.");
+    await panel.getByRole("textbox", { name: "Votre message", exact: true }).fill("J’ai envie de quelque chose de croustillant.");
     await panel.getByRole("button", { name: "Envoyer", exact: true }).click();
     await expect(panel.getByText(opening, { exact: true })).toBeVisible({ timeout: 15_000 });
     await expect(panel.getByText(reply, { exact: true })).toHaveCount(0);
@@ -154,6 +154,8 @@ for (const locale of ["en", "he"] as const) {
     await expect(page.getByRole("button", { name: title[locale], exact: true })).toBeVisible();
     const started = Date.now();
     const panel = await openAssistant(page, locale);
+    await expect(panel.getByText(locale === "he" ? "משלוח" : "Delivery", { exact: true })).toBeVisible();
+    await expect(panel.getByRole("heading", { name: locale === "he" ? "מה מזמינים הביתה?" : "What shall we order in?" })).toBeVisible();
     const response = page.waitForRequest(request => request.url().includes("/ai/order-chat"));
     await panel.getByRole("button", { name: ask[locale], exact: true }).click();
     const payload = (await response).postDataJSON();
@@ -176,7 +178,7 @@ test("precise quantity, budget swap, unknown allergy and provider downtime", asy
   await page.goto("/r/assistant-fixture/order?type=pickup&lang=fr");
   const panel = await openAssistant(page);
   async function send(text: string) {
-    await panel.getByRole("textbox", { name: ask.fr, exact: true }).fill(text);
+    await panel.getByRole("textbox", { name: "Votre message", exact: true }).fill(text);
     await panel.getByRole("button", { name: "Envoyer", exact: true }).click();
   }
   await send("Deux margheritas à emporter");
@@ -255,6 +257,7 @@ test("QR table guests share an idea and confirm their own quantities", async ({ 
   await panel.getByRole("button", { name: "Ça me tente", exact: true }).click();
   await expect(panel.getByText("Proposé à la table", { exact: true })).toBeVisible();
   await expect(panel.getByTestId("assistant-cart-total")).toHaveCount(0);
+  await expect(panel.getByText("Sur place", { exact: true })).toBeVisible();
   const other = await browser.newPage({ viewport: { width: 390, height: 844 } });
   try {
     await setup(other);
@@ -299,4 +302,25 @@ test("a follow-up stays after its photos and a saved dish survives the next visi
   await expect(panel.getByRole("button", { name: "Retirer des favoris" })).toBeVisible();
   await panel.getByRole("button", { name: "Effacer mes favoris sur cet appareil" }).click();
   await expect(panel.getByRole("button", { name: "Garder ce plat en favori" })).toBeVisible();
+});
+
+test("the mobile composer and service actions stay in reach at a narrow width", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 600 });
+  await setup(page);
+  await page.goto("/r/assistant-fixture/order?type=pickup&lang=fr");
+  const panel = await openAssistant(page);
+  await expect(panel.getByRole("heading", { name: "Qu’est-ce qu’on emporte ?" })).toBeVisible();
+  await expect(panel.getByText("À emporter", { exact: true })).toBeVisible();
+  const input = panel.getByRole("textbox", { name: "Votre message" });
+  const cart = panel.getByRole("button", { name: "Voir le panier", exact: true });
+  await input.focus();
+  await page.setViewportSize({ width: 320, height: 370 });
+  await expect(input).toBeInViewport({ ratio: 1 });
+  await expect(cart).toBeInViewport({ ratio: 1 });
+  expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.setViewportSize({ width: 320, height: 600 });
+  const outgoing = page.waitForRequest(req => req.url().includes("/ai/order-chat") && req.method() === "POST");
+  await panel.getByRole("button", { name: "Composer mon repas" }).click();
+  expect((await outgoing).postDataJSON()).toMatchObject({ order_type: "pickup", message: "Quel repas me conseillez-vous à emporter ?" });
+  await expect(panel.getByRole("article").first()).toBeVisible();
 });

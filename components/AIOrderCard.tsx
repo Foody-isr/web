@@ -67,7 +67,7 @@ export function AIOrderCard({
           <div className="min-w-0">
             <div
               data-testid="assistant-composition"
-              className="relative aspect-[16/10] overflow-hidden bg-[#243c3d] sm:rounded-2xl"
+              className="relative aspect-[2/1] overflow-hidden bg-[#243c3d] sm:aspect-[16/10] sm:rounded-2xl"
               onTouchStart={event => {
                 const touch = event.touches[0];
                 start.current = touch && { x: touch.clientX, y: touch.clientY };
@@ -150,6 +150,11 @@ export function AIOrderCard({
             </details>
           )}
           <fieldset disabled={archived} className="m-0 min-w-0 space-y-3 border-0 p-0 disabled:opacity-65">
+            <button type="button" disabled={busy || !item.available || inCart} onClick={onAdd}
+              className="flex min-h-12 w-full items-center justify-between gap-2 rounded-[12px] bg-[#bce4dd] px-3.5 py-2.5 text-start font-extrabold text-[#153238] disabled:cursor-default disabled:opacity-65">
+              {item.available ? inCart ? copy.added : canAdd ? item.quick_add ? copy.add : copy.configure : copy.viewMenu : copy.noStock}
+              <bdi className="shrink-0 tabular-nums">{money(item.price * count)}</bdi>
+            </button>
             {accessories.map(entry => (
               <div key={entry.id} className="flex min-h-11 flex-wrap items-center justify-between gap-x-2 rounded-xl border border-[#658685] bg-[#263f3e] px-3 py-1 text-sm">
                 <span className="flex items-center gap-2 font-semibold"><CheckIcon aria-hidden className="size-4" />{entry.name}{entry.quantity > 1 ? ` ×${entry.quantity}` : ""}</span>
@@ -192,11 +197,6 @@ export function AIOrderCard({
               </section>
             )}
             {error && <p role="alert" className="text-sm text-[#ffdfb2]">{error}</p>}
-            <button type="button" disabled={busy || !item.available || inCart} onClick={onAdd}
-              className="flex min-h-12 w-full items-center justify-between gap-2 rounded-[12px] bg-[#bce4dd] px-3.5 py-2.5 text-start font-extrabold text-[#153238] disabled:cursor-default disabled:opacity-65">
-              {item.available ? inCart ? copy.added : canAdd ? item.quick_add ? copy.add : copy.configure : copy.viewMenu : copy.noStock}
-              <bdi className="shrink-0 tabular-nums">{money(item.price * count)}</bdi>
-            </button>
             {(onShare || onReplace) && <div className="flex flex-wrap justify-between gap-x-2">
               {onShare && <button type="button" className={quietAction} disabled={busy || shared} onClick={onShare}>{shared ? copy.shared : copy.share}</button>}
               {onReplace && <button type="button" className={quietAction} disabled={busy || inCart} onClick={onReplace}>{copy.replace}</button>}

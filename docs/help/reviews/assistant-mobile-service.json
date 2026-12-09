@@ -1,0 +1,37 @@
+{
+  "files": [
+    {
+      "path": "components/AIOrderAssistant.tsx",
+      "baseSha256": "fa1c6a66a21b9a0ab9cc0e19d84826bc459f0abf18e39374f3ee05a2770a240d",
+      "sha256": "e3ef322fdf4c1c7e1fcbbb2bd3e472e6e85d87fda05401b26325347ba2ce3013",
+      "disposition": "no-user-impact",
+      "features": [
+        "guest-ordering"
+      ],
+      "reason": "The ordering assistant changes the service-aware guest interface, price comparisons, and the shared public help corpus. The other features referenced in this shared source keep their existing operating procedures."
+    },
+    {
+      "path": "components/OrderExperience.tsx",
+      "baseSha256": "9960dce56e597e2619b5f8d60095b4c0b309d726f532cbb7e37507df27971bd4",
+      "sha256": "2ceaaf7359b972da4173987814eb06f663d01e4048fd87059d69527afdf62d13",
+      "disposition": "no-user-impact",
+      "features": [
+        "combos",
+        "guest-ordering",
+        "orders-events",
+        "website-navigation"
+      ],
+      "reason": "The ordering assistant changes the service-aware guest interface, price comparisons, and the shared public help corpus. The other features referenced in this shared source keep their existing operating procedures."
+    },
+    {
+      "path": "lib/order-assistant-copy.ts",
+      "baseSha256": "3c674776e6eb4af0ad7e27a2fe4343b89999cf174e0f0caf32752065adfaa5ba",
+      "sha256": "2c66d3d627074187c44fdf4810ad48f9cec7af14882089637203266035551e8a",
+      "disposition": "no-user-impact",
+      "features": [
+        "shared-runtime"
+      ],
+      "reason": "The ordering assistant changes the service-aware guest interface, price comparisons, and the shared public help corpus. The other features referenced in this shared source keep their existing operating procedures."
+    }
+  ]
+}

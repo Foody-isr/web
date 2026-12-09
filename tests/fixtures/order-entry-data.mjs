@@ -31,6 +31,7 @@ export function orderEntryResponse(path, searchParams) {
     id, name: 'Entry Demo', slug: String(id), address: '1 Test Street', currency: 'ILS', timezone: 'Asia/Jerusalem',
     pickup_enabled: id !== 49006, delivery_enabled: true, batch_fulfillment_enabled: !serviceFirst, preorders_only: true,
     scheduling_enabled: serviceFirst,
+    ...(id === 49011 ? { ai_assistant_enabled: true, ai_assistant_trigger: 'manual' } : {}),
     ...(serviceFirst ? { chain_slug: "entry-fixture", chain_branch_count: 2 } : {}),
     orders_paused: id === 49001 || testAccess, rush_mode: id === 49002,
     ...(testAccess ? { ordering_test_access_expires_at: new Date(Date.now() + 3600_000).toISOString() } : {}),
