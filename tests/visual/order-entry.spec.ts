@@ -743,3 +743,17 @@ for (const [locale, pickup, guest, confirm] of [
     expect(fourth?.y).toBeGreaterThan(first?.y ?? Infinity);
   });
 }
+
+test("opening the assistant from a browsing-only menu resumes after choosing a service", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/r/49011/order?browse=1&lang=fr");
+  await page.getByRole("button", { name: "Assistant de commande", exact: true }).click();
+  const chooser = page.locator(".website-entry-dialog[open]");
+  await expect(chooser).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Assistant de commande" })).toHaveCount(0);
+  const confirm = chooser.getByRole("button", { name: /Confirmer le retrait|Mettre à jour/ });
+  await confirm.click();
+  const assistant = page.getByRole("dialog", { name: "Assistant de commande" });
+  await expect(assistant.getByRole("heading", { name: "Qu’est-ce qu’on emporte ?" })).toBeVisible();
+  await expect(assistant.getByText("À emporter", { exact: true })).toBeVisible();
+});

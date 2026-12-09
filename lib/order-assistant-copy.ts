@@ -4,6 +4,7 @@ const copy = {
   fr: {
     title: "Assistant de commande",
     service: {
+      browse: { label: "La carte", title: "Une envie en particulier ?", action: "Explorer la carte", question: "Quels plats me conseillez-vous de découvrir sur votre carte ?" },
       pickup: { label: "À emporter", title: "Qu’est-ce qu’on emporte ?", action: "Composer mon repas", question: "Quel repas me conseillez-vous à emporter ?" },
       delivery: { label: "En livraison", title: "Qu’est-ce qu’on se fait livrer ?", action: "Choisir mon dîner", question: "Quel repas de votre carte me conseillez-vous en livraison ?" },
       dine_in: { label: "Sur place", title: "On partage quelque chose ?", action: "Choisir pour la table", question: "Quelles assiettes de votre carte nous conseillez-vous de partager sur place ?" },
@@ -63,6 +64,7 @@ const copy = {
   en: {
     title: "Order assistant",
     service: {
+      browse: { label: "Menu", title: "What are you in the mood for?", action: "Explore the menu", question: "Which dishes would you recommend exploring on your menu?" },
       pickup: { label: "Pickup", title: "What sounds good to go?", action: "Plan my meal", question: "What meal would you recommend for pickup?" },
       delivery: { label: "Delivery", title: "What shall we order in?", action: "Find my dinner", question: "Which meal on your menu would you recommend for delivery?" },
       dine_in: { label: "Dine-in", title: "Something for the table?", action: "Pick dishes to share", question: "Which dishes on your menu would you recommend sharing at our table?" },
@@ -122,6 +124,7 @@ const copy = {
   he: {
     title: "עוזר ההזמנות",
     service: {
+      browse: { label: "התפריט", title: "מה מתחשק לכם?", action: "נגלה את התפריט", question: "אילו מנות מהתפריט כדאי להכיר?" },
       pickup: { label: "איסוף עצמי", title: "מה ניקח איתנו?", action: "נרכיב ארוחה", question: "על אילו מנות מהתפריט אתם ממליצים לאיסוף עצמי?" },
       delivery: { label: "משלוח", title: "מה מזמינים הביתה?", action: "נבחר ארוחה", question: "איזו ארוחה מהתפריט כדאי להזמין במשלוח?" },
       dine_in: { label: "ישיבה במקום", title: "נזמין משהו לחלוק?", action: "נבחר מנות לשולחן", question: "אילו מנות מהתפריט כדאי לחלוק כאן בשולחן?" },

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { ArrowUpIcon, BuildingStorefrontIcon, ChatBubbleOvalLeftEllipsisIcon, HeartIcon, ShoppingBagIcon, TruckIcon, UserGroupIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import { ArrowUpIcon, BookOpenIcon, BuildingStorefrontIcon, ChatBubbleOvalLeftEllipsisIcon, HeartIcon, ShoppingBagIcon, TruckIcon, UserGroupIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { AIOrderSelection, type OpenAssistantItem } from "@/components/AIOrderSelection";
 import { AIOrderWelcome } from "@/components/AIOrderWelcome";
 import { CustomerSignIn } from "@/components/CustomerSignIn";
@@ -30,6 +30,7 @@ type Props = {
   orderType: OrderType;
   currency: string;
   tableLabel?: string;
+  browsingMenu?: boolean;
   menuId?: number;
   visibleItemIds: number[];
   items: MenuItem[];
@@ -64,7 +65,7 @@ const primary = "inline-flex min-h-11 items-center justify-center rounded-xl bg-
 /** Advise guests from the current storefront and keep the standard Foody cart in reach. */
 export function AIOrderAssistant({
   open, onClose, onCart, onConfigure, restaurantId, restaurantName, orderType,
-  currency, tableLabel, menuId, visibleItemIds, items, orderingAvailable, sessionId, guestId,
+  currency, tableLabel, browsingMenu, menuId, visibleItemIds, items, orderingAvailable, sessionId, guestId,
 }: Props) {
   const { t, locale, direction } = useI18n();
   const copy = orderAssistantCopy(locale);
@@ -74,7 +75,8 @@ export function AIOrderAssistant({
   const products = useMemo(() => new Map(items.map(item => [Number(item.id), item])), [items]);
   const getItem = useCallback((id: number) => products.get(id), [products]);
   const coverDish = useMemo(() => items.find(item => item.imageUrl && !item.comboOnly && cartItemQuantityLimit(item, []) > 0), [items]);
-  const ServiceIcon = { pickup: BuildingStorefrontIcon, delivery: TruckIcon, dine_in: UserGroupIcon }[orderType];
+  const service = browsingMenu ? "browse" : orderType;
+  const ServiceIcon = { pickup: BuildingStorefrontIcon, delivery: TruckIcon, dine_in: UserGroupIcon, browse: BookOpenIcon }[service];
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const latestQuestion = useRef<HTMLDivElement>(null);
@@ -307,7 +309,7 @@ export function AIOrderAssistant({
             <h2 id={titleId} className="text-base font-extrabold sm:text-lg">{copy.title}</h2>
             <p className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-[#c4d7c8] sm:text-sm">
               <ServiceIcon aria-hidden className="size-4 shrink-0" />
-              <span className="shrink-0 font-semibold">{copy.service[orderType].label}</span>
+              <span className="shrink-0 font-semibold">{copy.service[service].label}</span>
               <span aria-hidden>·</span><bdi className="truncate">{restaurantName}</bdi>
               {tableLabel && <bdi className="max-w-[42%] truncate font-semibold">{tableLabel}</bdi>}
             </p>
@@ -350,7 +352,7 @@ export function AIOrderAssistant({
             </section>
           )}
           {ideasError && <p className="mb-3 text-sm text-[#ffdfb2]" role="status">{copy.changed}</p>}
-          {!messages.length && <AIOrderWelcome copy={copy} orderType={orderType} dish={coverDish} busy={loading}
+          {!messages.length && <AIOrderWelcome copy={copy} serviceMode={service} dish={coverDish} busy={loading}
             onAsk={text => void send(text)} onReorder={() => void reorder()} />}
           {signIn && (
             <div className="mb-4 rounded-xl bg-white p-4 text-slate-900">
@@ -433,13 +435,13 @@ export function AIOrderAssistant({
 
 /** Offer help alongside the menu until the guest accepts or dismisses the invitation. */
 export function AIProactivePrompt({
-  open, onAccept, onDismiss, restaurantName, orderType,
+  open, onAccept, onDismiss, restaurantName, service,
 }: {
   open: boolean;
   onAccept: () => void;
   onDismiss: () => void;
   restaurantName: string;
-  orderType: OrderType;
+  service: OrderType | "browse";
 }) {
   const { t, locale, direction } = useI18n();
   const copy = orderAssistantCopy(locale);
@@ -451,9 +453,9 @@ export function AIProactivePrompt({
     <div className="flex items-center gap-2 text-sm text-[#c9dacb]">
       <ChatBubbleOvalLeftEllipsisIcon aria-hidden className="size-5 shrink-0" />
       <bdi className="truncate font-semibold">{restaurantName}</bdi><span aria-hidden>·</span>
-      <span className="shrink-0">{copy.service[orderType].label}</span>
+      <span className="shrink-0">{copy.service[service].label}</span>
     </div>
-    <p className="my-3 text-balance font-serif text-2xl leading-tight">{copy.service[orderType].title}</p>
+    <p className="my-3 text-balance font-serif text-2xl leading-tight">{copy.service[service].title}</p>
     <div className="flex flex-wrap gap-2">
       <button type="button" onClick={onAccept} className={primary}>{t("aiYesHelp")}</button>
       <button type="button" onClick={onDismiss} className={secondary}>{t("aiNoThanks")}</button>

@@ -884,6 +884,7 @@ export function OrderExperience({
   }, []);
   const [aiOpen, setAiOpen] = useState(false);
   const [aiNudgeOpen, setAiNudgeOpen] = useState(false);
+  const [openAssistantAfterService, setOpenAssistantAfterService] = useState(false);
   const [assistantPicker, setAssistantPicker] = useState<{ quantity: number; link?: CartLine["assistantPairing"] } | null>(null);
   const cartFromAssistant = useRef(false);
   const aiNudgedRef = useRef(false);
@@ -1442,7 +1443,17 @@ export function OrderExperience({
       "--catalogue-field-ink": catalogueColors?.menu?.card_title || "var(--text)",
     } : undefined),
   } as React.CSSProperties;
+  const startAssistant = () => {
+    setAiNudgeOpen(false);
+    if (browsingWithoutService && canOpenWebsiteFulfillment) {
+      setOpenAssistantAfterService(true);
+      changeCatalogueMode();
+    } else {
+      setAiOpen(true);
+    }
+  };
   const closeFulfillment = () => {
+    setOpenAssistantAfterService(false);
     setWebsiteEntryOpen(false);
     setEditingServiceMode(false);
     setFulfillmentAnchor(null);
@@ -1495,6 +1506,10 @@ export function OrderExperience({
         setPreviewWebsiteSelection(selection);
       } else {
         selectWebsiteOrder(restaurantId, selection);
+        if (openAssistantAfterService) {
+          setOpenAssistantAfterService(false);
+          setAiOpen(true);
+        }
         if (pendingService || editingServiceMode) {
           const url = new URL(window.location.href);
           url.searchParams.delete("fulfillment");
@@ -2329,7 +2344,7 @@ export function OrderExperience({
           above the bottom cart dock when it's showing so they never overlap. */}
       {restaurant.aiAssistantEnabled && !isPreview && !selectedItem && !isComboMode && !orderDetailsOpen && !aiOpen && !aiNudgeOpen && !cartOpen && (
         <button
-          onClick={() => setAiOpen(true)}
+          onClick={startAssistant}
           className="fixed start-3 z-50 inline-flex min-h-11 max-w-[calc(100vw-6rem)] items-center gap-2 !rounded-full border border-[#486750] bg-[#1a2d26] px-4 text-sm font-bold text-[#f3f6ed] shadow-lg hover:bg-[#2a4535] focus-visible:outline-offset-2 sm:start-6"
           style={{
             // Rides on the dock's measured height, so it clears whichever dock
@@ -2346,12 +2361,9 @@ export function OrderExperience({
       {restaurant.aiAssistantEnabled && !isPreview && (
         <AIProactivePrompt
           open={aiNudgeOpen && !aiOpen && !cartOpen && !selectedItem && !isComboMode && !orderDetailsOpen}
-          orderType={orderType}
+          service={browsingWithoutService ? "browse" : orderType}
           restaurantName={restaurant.name}
-          onAccept={() => {
-            setAiNudgeOpen(false);
-            setAiOpen(true);
-          }}
+          onAccept={startAssistant}
           onDismiss={() => setAiNudgeOpen(false)}
         />
       )}
@@ -2375,6 +2387,7 @@ export function OrderExperience({
           restaurantName={restaurant.name}
           orderType={orderType}
           tableLabel={modeChipTableLabel}
+          browsingMenu={browsingWithoutService}
           currency={menu.currency}
           menuId={activeMenuId ?? undefined}
           visibleItemIds={visibleItemIds}

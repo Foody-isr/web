@@ -7,7 +7,7 @@ import type { MenuItem, OrderType } from "@/lib/types";
 
 type Props = {
   copy: OrderAssistantCopy;
-  orderType: OrderType;
+  serviceMode: OrderType | "browse";
   dish?: MenuItem;
   busy: boolean;
   onAsk: (question: string) => void;
@@ -15,10 +15,10 @@ type Props = {
 };
 
 /** Show a published dish and conversation starters for the guest’s current service. */
-export function AIOrderWelcome({ copy, orderType, dish, busy, onAsk, onReorder }: Props) {
+export function AIOrderWelcome({ copy, serviceMode, dish, busy, onAsk, onReorder }: Props) {
   const { t } = useI18n();
   const { menuLocale } = useMenuLanguage();
-  const service = copy.service[orderType];
+  const service = copy.service[serviceMode];
   const name = dish && tField(dish, "name", menuLocale);
   const starters = [
     { label: copy.recommend, Icon: ChatBubbleLeftEllipsisIcon },
