@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { ArrowUpIcon, ShoppingBagIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import { ArrowUpIcon, HeartIcon, ShoppingBagIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { AIOrderSelection, type OpenAssistantItem } from "@/components/AIOrderSelection";
 import { CustomerSignIn } from "@/components/CustomerSignIn";
+import { readAssistantFavorites, updateAssistantFavorites } from "@/lib/assistant-favorites";
 import { assistantCartChoice } from "@/lib/assistant-cart";
 import { recordAssistantOpened } from "@/lib/assistant-metrics";
 import { reportAssistantMetric } from "@/lib/sentry";
@@ -13,7 +14,7 @@ import { orderAssistantCopy } from "@/lib/order-assistant-copy";
 import type { MenuItem, OrderType } from "@/lib/types";
 import {
   fetchAIOrderAdvice, fetchAssistantTableIdeas, fetchMyOrders, sendAIOrderChat, shareAssistantTableIdea,
-  type AIChatMessage, type AIChatResponse, type AIOrderScope, type AIPairing, type AISuggestedItem,
+  type AIChatMessage, type AIChatResponse, type AIOrderScope, type AIPairing, type AIRememberedDish, type AISuggestedItem,
 } from "@/services/api";
 import { useCartStore } from "@/store/useCartStore";
 import { useGuestAccount } from "@/store/useGuestAccount";
@@ -35,6 +36,25 @@ type Props = {
   guestId?: string;
 };
 
+type ThreadMessage = AIChatMessage & { reply?: AIChatResponse; pairings?: Map<number, AIPairing[]> };
+
+function assistantMessage(reply: AIChatResponse): ThreadMessage {
+  const pairings = new Map<number, AIPairing[]>();
+  for (const offer of reply.pairings ?? []) {
+    const current = pairings.get(offer.source_id) ?? [];
+    current.push(offer);
+    pairings.set(offer.source_id, current);
+  }
+  return { role: "assistant", content: reply.message, reply, pairings };
+}
+
+function conversationHistory(messages: ThreadMessage[]): AIChatMessage[] {
+  return messages.slice(-24).map(({ role, content, reply }) => {
+    const cards = reply?.suggested_items?.map(item => `${item.quantity ?? 1}× ${item.name}`);
+    return { role, content: cards?.length ? `${content}\n[${cards.join(", ")}]` : content };
+  });
+}
+
 const emptyPairings: AIPairing[] = [];
 const secondary = "inline-flex min-h-11 items-center justify-center rounded-xl border border-[#547270] px-3 text-sm font-semibold text-[#e2f0eb] hover:bg-white/10";
 const primary = "inline-flex min-h-11 items-center justify-center rounded-xl bg-[#bce4dd] px-3 text-sm font-extrabold text-[#153238] hover:bg-[#d6f3ed] disabled:opacity-55";
@@ -53,11 +73,15 @@ export function AIOrderAssistant({
   const getItem = useCallback((id: number) => products.get(id), [products]);
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
-  const answer = useRef<HTMLDivElement>(null);
+  const latestQuestion = useRef<HTMLDivElement>(null);
+  const latestText = useRef<HTMLParagraphElement>(null);
+  const followReply = useRef(true);
   const request = useRef<AbortController | null>(null);
-  const [messages, setMessages] = useState<AIChatMessage[]>([]);
+  const [messages, setMessages] = useState<ThreadMessage[]>([]);
+  const [favorites, setFavorites] = useState<AIRememberedDish[]>([]);
+  const [favoritesError, setFavoritesError] = useState(false);
   const [query, setQuery] = useState("");
-  const [reply, setReply] = useState<AIChatResponse>();
+  const reply = messages.at(-1)?.reply;
   const [replyInProgress, setReplyInProgress] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -81,8 +105,27 @@ export function AIOrderAssistant({
   }, [open, restaurantId, orderType]);
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => {
-    if (open && (reply || loading || error)) answer.current?.scrollIntoView({ block: "start", behavior: "instant" });
-  }, [open, reply, loading, error]);
+    if (!open || !followReply.current) return;
+    (latestText.current ?? latestQuestion.current)?.scrollIntoView({ block: "nearest", behavior: "instant" });
+  }, [open, messages.length, replyInProgress]);
+  useEffect(() => {
+    const refresh = () => {
+      try {
+        setFavorites(readAssistantFavorites(restaurantId));
+        setFavoritesError(false);
+      } catch { setFavoritesError(true); }
+    };
+    refresh();
+    window.addEventListener("storage", refresh);
+    return () => window.removeEventListener("storage", refresh);
+  }, [restaurantId]);
+
+  function changeFavorite(choice?: AIRememberedDish, save = false) {
+    try {
+      setFavorites(updateAssistantFavorites(restaurantId, choice, save));
+      setFavoritesError(false);
+    } catch { setFavoritesError(true); }
+  }
   useEffect(() => {
     if (!open || orderType !== "dine_in" || !sessionId || !menuId) return;
     const controller = new AbortController();
@@ -108,23 +151,13 @@ export function AIOrderAssistant({
   }, [open, scope, menuId, sessionId, orderType]);
 
   const displayed = reply?.suggested_items ?? [];
-  const pairingsByItem = useMemo(() => {
-    const map = new Map<number, AIPairing[]>();
-    for (const pairing of reply?.pairings ?? []) {
-      const list = map.get(pairing.source_id) ?? [];
-      list.push(pairing);
-      map.set(pairing.source_id, list);
-    }
-    return map;
-  }, [reply]);
-  const canAdd = orderingAvailable && reply?.can_add === true;
-
   async function send(text: string, replace?: AISuggestedItem) {
     const content = text.trim();
     if (!content || request.current) return;
     const controller = new AbortController();
     request.current = controller;
     const user: AIChatMessage = { role: "user", content };
+    followReply.current = true;
     setMessages(previous => [...previous, user]);
     setLoading(true);
     setError("");
@@ -135,7 +168,8 @@ export function AIOrderAssistant({
     try {
       const next = await sendAIOrderChat(scope, {
         message: content,
-        history: messages.slice(-24),
+        history: conversationHistory(messages),
+        remembered: favorites.filter(dish => products.has(dish.item_id)),
         cart: lines.map(assistantCartChoice),
         ...(replace ? {
           replace_item_id: replace.id,
@@ -145,17 +179,13 @@ export function AIOrderAssistant({
         if (!controller.signal.aborted) setReplyInProgress(previous => previous + text);
       });
       if (controller.signal.aborted) return;
-      setMessages(previous => [...previous, { role: "assistant", content: next.message }]);
-      if (replace) {
-        const changed = next.suggested_items?.[0];
-        if (changed) setReply({
-          ...next,
-          suggested_items: displayed.map(item => item.id === replace.id ? changed : item),
-          pairings: [...(reply?.pairings ?? []).filter(pairing => pairing.source_id !== replace.id), ...(next.pairings ?? [])],
-        });
-      } else {
-        setReply(next);
-      }
+      const changed = replace && next.suggested_items?.[0];
+      const selection = replace && changed ? {
+        ...next,
+        suggested_items: displayed.map(item => item.id === replace.id ? changed : item),
+        pairings: [...(reply?.pairings ?? []).filter(pairing => pairing.source_id !== replace.id), ...(next.pairings ?? [])],
+      } : next;
+      setMessages(previous => [...previous, assistantMessage(selection)]);
     } catch {
       if (!controller.signal.aborted) setError(copy.unavailable);
     } finally {
@@ -264,7 +294,12 @@ export function AIOrderAssistant({
           </button>
         </header>
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-4 pt-4 sm:px-6">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-4 pt-4 sm:px-6"
+          onScroll={event => {
+            if (!loading) return;
+            const panel = event.currentTarget;
+            followReply.current = panel.scrollHeight - panel.scrollTop - panel.clientHeight < 96;
+          }}>
           {ideas.length > 0 && (
             <section aria-label={copy.tableIdeas} className="mb-5 rounded-2xl border border-[#426462] p-3">
               <h3 className="mb-2 font-bold">{copy.tableIdeas}</h3>
@@ -291,7 +326,7 @@ export function AIOrderAssistant({
             <div className="py-4 sm:py-7">
               <p className="mb-4 max-w-[26ch] text-pretty text-[1.65rem] font-extrabold leading-tight tracking-tight sm:text-3xl">{copy.intro}</p>
               <div className="flex flex-wrap gap-2">
-                {[copy.recommend, ...copy.moods].map(text => (
+                {[copy.recommend, copy.group, ...copy.moods].map(text => (
                   <button key={text} type="button" className={secondary} disabled={loading} onClick={() => void send(text)}>{text}</button>
                 ))}
                 <button type="button" className={secondary} disabled={loading} onClick={() => void reorder()}>{t("aiStartReorder")}</button>
@@ -304,47 +339,53 @@ export function AIOrderAssistant({
               <CustomerSignIn onSignedIn={() => void reorder()} />
             </div>
           )}
-          <div aria-live="polite" className="space-y-2">
-            {messages.map((message, index) => (
-              <div key={index} ref={index === messages.length - 1 ? answer : undefined}
-                className={message.role === "user" ? "ms-auto max-w-[88%] rounded-2xl bg-[#2b4546] px-3 py-2 text-sm" : "max-w-[62ch] px-2 py-1 text-sm leading-relaxed"}
-                dir="auto">{message.content}</div>
-            ))}
-            {replyInProgress ? (
-              <p aria-hidden="true" dir="auto" className="max-w-[62ch] px-2 py-1 text-sm leading-relaxed">{replyInProgress}</p>
-            ) : loading && <p className="px-2 text-sm text-[#bce4dd]">{copy.loading}</p>}
+          <div className="space-y-4" role="log" aria-live="polite" aria-relevant="additions">
+            {messages.map((message, index) => {
+              const latest = index === messages.length - 1;
+              if (message.role === "user") return (
+                <div key={index} ref={latest ? latestQuestion : undefined} className="ms-auto w-fit max-w-[88%] rounded-2xl bg-[#2b4546] px-3 py-2 text-sm" dir="auto">{message.content}</div>
+              );
+              const response = message.reply;
+              const cards = response?.suggested_items ?? [];
+              return <div key={index} className="space-y-3" data-assistant-turn>
+                {message.content && <p ref={latest ? latestText : undefined} dir="auto" className="max-w-[62ch] px-2 py-1 text-sm leading-relaxed">{message.content}</p>}
+                {response?.meal_total_minor != null && cards.length > 0 && <p className="flex items-center justify-between rounded-xl border border-[#547270] px-3 py-2 text-sm font-bold">
+                  {copy.mealTotal}<bdi>{money.format(response.meal_total_minor / 100)}</bdi>
+                </p>}
+                {cards.filter(item => products.has(item.id)).map(item => {
+                  const favorite = favorites.some(dish => dish.item_id === item.id);
+                  return <div key={item.id}>
+                    <AIOrderSelection archived={!latest || loading} scope={scope} item={item} needs={response?.needs} pairings={message.pairings?.get(item.id) ?? emptyPairings}
+                      getItem={getItem} copy={copy} money={money.format} canAdd={orderingAvailable && response?.can_add === true} open={open && latest && !loading}
+                      hasSkipped={skipped.includes(item.id)} onSkip={() => setSkipped(previous => [...previous, item.id])}
+                      onMenu={onClose} onConfigure={onConfigure}
+                      onReplace={latest && response?.meal_total_minor != null && cards.length > 1 ? () => void send(copy.replaceRequest.replace("{name}", item.name), item) : undefined}
+                      onShare={guestId && sessionId ? () => share(item) : undefined} shared={ideas.includes(item.id)} onPairingEvent={pairingEvent} />
+                    <button type="button" aria-pressed={favorite} className="mt-1 inline-flex min-h-11 items-center gap-2 px-3 text-sm text-[#c1dad5]"
+                      onClick={() => changeFavorite({ item_id: item.id, occasion: response?.occasion ?? "general" }, !favorite)}>
+                      <HeartIcon className={`size-4 ${favorite ? "fill-current" : ""}`} aria-hidden />{favorite ? copy.removeFavorite : copy.saveFavorite}
+                    </button>
+                  </div>;
+                })}
+                {latest && !loading && (response?.quick_replies?.length ?? 0) > 0 && <div className="flex flex-wrap gap-2">
+                  {response?.quick_replies?.map(text => {
+                    const max = response.quick_reply_max ?? 1;
+                    const checked = quickSelected.includes(text);
+                    return <button key={text} type="button" className={secondary} aria-pressed={max > 1 ? checked : undefined}
+                      disabled={max > 1 && !checked && quickSelected.length >= max}
+                      onClick={() => max <= 1 ? void send(text) : setQuickSelected(previous => checked ? previous.filter(value => value !== text) : [...previous, text])}>
+                      {text}
+                    </button>;
+                  })}
+                  {(response?.quick_reply_max ?? 1) > 1 && <button type="button" className={primary} disabled={quickSelected.length < (response?.quick_reply_min ?? 1)} onClick={() => void send(quickSelected.join(", "))}>{copy.confirm}</button>}
+                </div>}
+              </div>;
+            })}
+            {replyInProgress ? <p ref={latestText} aria-hidden="true" dir="auto" className="max-w-[62ch] px-2 py-1 text-sm leading-relaxed">{replyInProgress}</p>
+              : loading && <div role="status" className="flex h-8 items-center gap-1 px-2 text-[#bce4dd]"><span className="sr-only">{copy.loading}</span>
+                {[0, 1, 2].map(dot => <span key={dot} aria-hidden className="size-1.5 rounded-full bg-current motion-safe:animate-pulse" style={{ animationDelay: `${dot * 140}ms` }} />)}
+              </div>}
             {error && <p className="px-2 text-sm text-[#ffdfb2]" role="alert">{error}</p>}
-          </div>
-          {!loading && (reply?.quick_replies?.length ?? 0) > 0 && (
-            <div className="mt-3 flex flex-wrap gap-2">
-              {reply?.quick_replies?.map(text => {
-                const max = reply.quick_reply_max ?? 1;
-                const checked = quickSelected.includes(text);
-                return <button key={text} type="button" className={secondary} aria-pressed={max > 1 ? checked : undefined}
-                  disabled={max > 1 && !checked && quickSelected.length >= max}
-                  onClick={() => max <= 1 ? void send(text) : setQuickSelected(previous => checked ? previous.filter(value => value !== text) : [...previous, text])}>
-                  {text}
-                </button>;
-              })}
-              {(reply?.quick_reply_max ?? 1) > 1 && <button type="button" className={primary} disabled={quickSelected.length < (reply?.quick_reply_min ?? 1)} onClick={() => void send(quickSelected.join(", "))}>{copy.confirm}</button>}
-            </div>
-          )}
-          {reply?.meal_total_minor != null && displayed.length > 0 && (
-            <p className="mt-3 flex items-center justify-between rounded-xl border border-[#547270] px-3 py-2 text-sm font-bold">
-              {copy.mealTotal}<bdi>{money.format(reply.meal_total_minor / 100)}</bdi>
-            </p>
-          )}
-          <div className="mt-3 space-y-3">
-            {displayed.filter(item => products.has(item.id)).map(item => (
-              <AIOrderSelection key={item.id} scope={scope} item={item} needs={reply?.needs} pairings={pairingsByItem.get(item.id) ?? emptyPairings}
-                getItem={getItem} copy={copy} money={money.format} canAdd={canAdd && !loading} open={open}
-                hasSkipped={skipped.includes(item.id)} onSkip={() => setSkipped(previous => [...previous, item.id])}
-                onMenu={onClose} onConfigure={onConfigure}
-                onReplace={reply?.meal_total_minor != null && displayed.length > 1 ? () => void send(copy.replaceRequest.replace("{name}", item.name), item) : undefined}
-                onShare={guestId && sessionId ? () => share(item) : undefined} shared={ideas.includes(item.id)}
-                onPairingEvent={pairingEvent}
-              />
-            ))}
           </div>
         </div>
         <form className="shrink-0 border-t border-[#365653] px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6"
@@ -362,6 +403,8 @@ export function AIOrderAssistant({
               className="min-h-11 flex-1 resize-none rounded-xl border border-[#587674] bg-[#203638] px-3.5 py-2.5 text-base text-[#ecf7f3] placeholder:text-[#aac4c2] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#bce4dd]" />
             <button type="submit" aria-label={copy.send} disabled={loading || !query.trim()} className={`${primary} size-11 px-0`}><ArrowUpIcon className="size-5" aria-hidden /></button>
           </div>
+          {favoritesError && <p role="status" className="mt-2 text-sm">{copy.favoritesUnavailable}</p>}
+          {(favorites.length > 0 || favoritesError) && <button type="button" className="mt-1 min-h-9 px-2 text-xs text-[#b7cfcb] underline" onClick={() => changeFavorite()}>{copy.clearFavorites}</button>}
           {error && <button type="button" className="mt-2 min-h-11 px-2 text-sm font-semibold underline underline-offset-4" onClick={onClose}>{copy.viewMenu}</button>}
         </form>
       </div>
