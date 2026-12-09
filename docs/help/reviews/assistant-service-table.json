@@ -12,7 +12,7 @@
     },
     {
       "path": "lib/order-assistant-copy.ts",
-      "sha256": "de170df8c5578255b43b3816320ec1a2dcdb3ea09ebd6f06f012aff458354f5d",
+      "sha256": "3c674776e6eb4af0ad7e27a2fe4343b89999cf174e0f0caf32752065adfaa5ba",
       "disposition": "no-user-impact",
       "reason": "The updated restaurant assistant conversation and its controls are covered by the guest and settings guides. The other listed platform or ordering procedures keep their existing steps.",
       "features": [

@@ -4,7 +4,7 @@ const copy = {
   fr: {
     title: "Assistant de commande",
     intro: "Une envie, un plat précis ou un repas à partager ?",
-    moods: ["Léger et frais", "Quelque chose qui croustille", "De quoi me réchauffer", "Fais-moi découvrir"],
+    moods: ["Healthy · léger et frais", "Quelque chose qui croustille", "De quoi me réchauffer", "Fais-moi découvrir"],
     placeholders: "Que me conseilles-tu ?",
     recommend: "Que me conseilles-tu ?",
     send: "Envoyer",
@@ -56,7 +56,7 @@ const copy = {
   en: {
     title: "Order assistant",
     intro: "A craving, a specific dish or a meal to share?",
-    moods: ["Light and fresh", "Something crispy", "Something warming", "Help me discover"],
+    moods: ["Healthy · light and fresh", "Something crispy", "Something warming", "Help me discover"],
     placeholders: "What do you recommend?",
     recommend: "What do you recommend?",
     send: "Send",
@@ -108,7 +108,7 @@ const copy = {
   he: {
     title: "עוזר ההזמנות",
     intro: "מתחשק לכם משהו, מנה מסוימת או ארוחה לחלוקה?",
-    moods: ["קליל ורענן", "משהו פריך", "משהו מחמם", "משהו חדש לנסות"],
+    moods: ["בריא, קליל ורענן", "משהו פריך", "משהו מחמם", "משהו חדש לנסות"],
     placeholders: "מה מומלץ להזמין?",
     recommend: "מה מומלץ להזמין?",
     send: "שליחה",

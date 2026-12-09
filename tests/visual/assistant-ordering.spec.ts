@@ -80,7 +80,7 @@ test("mobile pickup composes, prices and removes the pairing on the published pa
   const started = Date.now();
   const panel = await openAssistant(page);
   const recommendation = panel.getByRole("button", { name: ask.fr, exact: true });
-  const mood = panel.getByRole("button", { name: "Léger et frais", exact: true });
+  const mood = panel.getByRole("button", { name: "Healthy · léger et frais", exact: true });
   const idleBackground = await mood.evaluate(button => getComputedStyle(button).backgroundColor);
   await expect(recommendation).toHaveCSS("background-color", idleBackground);
   await expect(panel.getByRole("article")).toHaveCount(0);
