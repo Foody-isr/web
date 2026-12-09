@@ -16,6 +16,7 @@ type Props = {
   orderType: OrderType;
   money: (price: number) => string;
   canAdd: boolean;
+  archived: boolean;
   inCart: boolean;
   busy: boolean;
   error?: string;
@@ -39,7 +40,7 @@ type Props = {
 
 /** Show a product and the media and accompaniments attached to its actual selection. */
 export function AIOrderCard({
-  item, copy, orderType, money, canAdd, inCart, busy, error, accessories, pairing,
+  item, copy, orderType, money, canAdd, archived, inCart, busy, error, accessories, pairing,
   showPairingFilters, showComparePairings, alcoholFree, highlightVegan, onAdd, onAccept, onRemove, onNext, onComparePairings,
   onAlcoholFree, onSkip, onReplace, onShare, shared,
 }: Props) {
@@ -148,57 +149,59 @@ export function AIOrderCard({
               </dl>
             </details>
           )}
-          {accessories.map(entry => (
-            <div key={entry.id} className="flex min-h-11 flex-wrap items-center justify-between gap-x-2 rounded-xl border border-[#658685] bg-[#263f3e] px-3 py-1 text-sm">
-              <span className="flex items-center gap-2 font-semibold"><CheckIcon aria-hidden className="size-4" />{entry.name}{entry.quantity > 1 ? ` ×${entry.quantity}` : ""}</span>
-              {!entry.id.startsWith("modifier-") && (
-                <button type="button" className={quietAction} onClick={() => onRemove(entry.id)}>{copy.removePair.replace("{name}", entry.name)}</button>
-              )}
-            </div>
-          ))}
-          {showComparePairings && <button type="button" className={quietAction} onClick={onComparePairings}>{copy.next}</button>}
-          {showPairingFilters && (
-            <section aria-label={copy.housePairings} className="rounded-[16px] border border-[#5a7978] bg-[#233937] p-3">
-              <h4 className="mb-2 text-sm font-bold text-[#d1e9e2]">{pairing?.chef === false ? copy.pairingSuggestion : copy.housePairings}</h4>
-              {pairing ? (
-                <>
-                  <div className="flex items-start gap-3">
-                    {(pairing.image_url || pairing.item?.image_url) && (
-                      // eslint-disable-next-line @next/next/no-img-element -- actual pairing product photo
-                      <img className="size-12 shrink-0 rounded-lg object-cover" src={pairing.image_url || pairing.item?.image_url} alt="" loading="lazy" />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <p className="font-bold" dir="auto">{pairing.name}{pairing.format && <span className="ms-2 text-sm font-normal text-[#c5dcd7]">{pairing.format}</span>}</p>
-                      {pairing.chef && <p className="text-xs font-semibold text-[#bce4dd]">{copy.chef}</p>}
-                      {pairing.reason && <p className="mt-1 text-sm leading-relaxed text-[#d5e7e3]" dir="auto">{pairing.reason}</p>}
-                    </div>
-                  </div>
-                  {canAdd && <button type="button" disabled={busy} onClick={() => onAccept(pairing)}
-                    className="mt-3 flex min-h-11 w-full items-center justify-between gap-2 rounded-[10px] border border-[#d0e9e3] px-3 py-2 text-start text-sm font-bold hover:bg-white/10 disabled:opacity-55">
-                    {pairing.modifier_id && pairing.price_minor === 0
-                      ? copy.include.replace("{name}", pairing.name)
-                      : copy.addPair.replace("{name}", pairing.name)}
-                    {pairing.price_minor !== 0 && <bdi className="shrink-0">{pairing.price_minor > 0 ? "+" : ""}{money(pairing.price_minor / 100)}</bdi>}
-                  </button>}
-                </>
-              ) : <p className="text-sm text-[#c3d6d3]">{copy.pairingNone}</p>}
-              <div className="mt-1 flex flex-wrap gap-x-1">
-                {pairing && <button type="button" className={quietAction} onClick={onNext}>{copy.next}</button>}
-                <button type="button" className={`${quietAction} aria-pressed:bg-white/15`} aria-pressed={alcoholFree} onClick={onAlcoholFree}>{copy.alcoholFree}</button>
-                <button type="button" className={quietAction} onClick={onSkip}>{copy.decline}</button>
+          <fieldset disabled={archived} className="m-0 min-w-0 space-y-3 border-0 p-0 disabled:opacity-65">
+            {accessories.map(entry => (
+              <div key={entry.id} className="flex min-h-11 flex-wrap items-center justify-between gap-x-2 rounded-xl border border-[#658685] bg-[#263f3e] px-3 py-1 text-sm">
+                <span className="flex items-center gap-2 font-semibold"><CheckIcon aria-hidden className="size-4" />{entry.name}{entry.quantity > 1 ? ` ×${entry.quantity}` : ""}</span>
+                {!entry.id.startsWith("modifier-") && (
+                  <button type="button" className={quietAction} onClick={() => onRemove(entry.id)}>{copy.removePair.replace("{name}", entry.name)}</button>
+                )}
               </div>
-            </section>
-          )}
-          {error && <p role="alert" className="text-sm text-[#ffdfb2]">{error}</p>}
-          <button type="button" disabled={busy || !item.available || inCart} onClick={onAdd}
-            className="flex min-h-12 w-full items-center justify-between gap-2 rounded-[12px] bg-[#bce4dd] px-3.5 py-2.5 text-start font-extrabold text-[#153238] disabled:cursor-default disabled:opacity-65">
-            {item.available ? inCart ? copy.added : canAdd ? item.quick_add ? copy.add : copy.configure : copy.viewMenu : copy.noStock}
-            <bdi className="shrink-0 tabular-nums">{money(item.price * count)}</bdi>
-          </button>
-          {(onShare || onReplace) && <div className="flex flex-wrap justify-between gap-x-2">
-            {onShare && <button type="button" className={quietAction} disabled={busy || shared} onClick={onShare}>{shared ? copy.shared : copy.share}</button>}
-            {onReplace && <button type="button" className={quietAction} disabled={busy || inCart} onClick={onReplace}>{copy.replace}</button>}
-          </div>}
+            ))}
+            {showComparePairings && <button type="button" className={quietAction} onClick={onComparePairings}>{copy.next}</button>}
+            {showPairingFilters && (
+              <section aria-label={copy.housePairings} className="rounded-[16px] border border-[#5a7978] bg-[#233937] p-3">
+                <h4 className="mb-2 text-sm font-bold text-[#d1e9e2]">{pairing?.chef === false ? copy.pairingSuggestion : copy.housePairings}</h4>
+                {pairing ? (
+                  <>
+                    <div className="flex items-start gap-3">
+                      {(pairing.image_url || pairing.item?.image_url) && (
+                        // eslint-disable-next-line @next/next/no-img-element -- actual pairing product photo
+                        <img className="size-12 shrink-0 rounded-lg object-cover" src={pairing.image_url || pairing.item?.image_url} alt="" loading="lazy" />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="font-bold" dir="auto">{pairing.name}{pairing.format && <span className="ms-2 text-sm font-normal text-[#c5dcd7]">{pairing.format}</span>}</p>
+                        {pairing.chef && <p className="text-xs font-semibold text-[#bce4dd]">{copy.chef}</p>}
+                        {pairing.reason && <p className="mt-1 text-sm leading-relaxed text-[#d5e7e3]" dir="auto">{pairing.reason}</p>}
+                      </div>
+                    </div>
+                    {canAdd && <button type="button" disabled={busy} onClick={() => onAccept(pairing)}
+                      className="mt-3 flex min-h-11 w-full items-center justify-between gap-2 rounded-[10px] border border-[#d0e9e3] px-3 py-2 text-start text-sm font-bold hover:bg-white/10 disabled:opacity-55">
+                      {pairing.modifier_id && pairing.price_minor === 0
+                        ? copy.include.replace("{name}", pairing.name)
+                        : copy.addPair.replace("{name}", pairing.name)}
+                      {pairing.price_minor !== 0 && <bdi className="shrink-0">{pairing.price_minor > 0 ? "+" : ""}{money(pairing.price_minor / 100)}</bdi>}
+                    </button>}
+                  </>
+                ) : <p className="text-sm text-[#c3d6d3]">{copy.pairingNone}</p>}
+                <div className="mt-1 flex flex-wrap gap-x-1">
+                  {pairing && <button type="button" className={quietAction} onClick={onNext}>{copy.next}</button>}
+                  <button type="button" className={`${quietAction} aria-pressed:bg-white/15`} aria-pressed={alcoholFree} onClick={onAlcoholFree}>{copy.alcoholFree}</button>
+                  <button type="button" className={quietAction} onClick={onSkip}>{copy.decline}</button>
+                </div>
+              </section>
+            )}
+            {error && <p role="alert" className="text-sm text-[#ffdfb2]">{error}</p>}
+            <button type="button" disabled={busy || !item.available || inCart} onClick={onAdd}
+              className="flex min-h-12 w-full items-center justify-between gap-2 rounded-[12px] bg-[#bce4dd] px-3.5 py-2.5 text-start font-extrabold text-[#153238] disabled:cursor-default disabled:opacity-65">
+              {item.available ? inCart ? copy.added : canAdd ? item.quick_add ? copy.add : copy.configure : copy.viewMenu : copy.noStock}
+              <bdi className="shrink-0 tabular-nums">{money(item.price * count)}</bdi>
+            </button>
+            {(onShare || onReplace) && <div className="flex flex-wrap justify-between gap-x-2">
+              {onShare && <button type="button" className={quietAction} disabled={busy || shared} onClick={onShare}>{shared ? copy.shared : copy.share}</button>}
+              {onReplace && <button type="button" className={quietAction} disabled={busy || inCart} onClick={onReplace}>{copy.replace}</button>}
+            </div>}
+          </fieldset>
         </div>
       </div>
     </article>

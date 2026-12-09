@@ -24,6 +24,7 @@ type Props = {
   money: (value: number) => string;
   canAdd: boolean;
   open: boolean;
+  archived: boolean;
   hasSkipped: boolean;
   onSkip: () => void;
   onMenu: () => void;
@@ -51,7 +52,7 @@ function safeAdd(scope: AIOrderScope, product: MenuItem, price: number, count: n
 
 /** Validate recommendation actions, then use ordinary Foody cart and item actions. */
 export function AIOrderSelection({
-  scope, item, needs, pairings, getItem, copy, money, canAdd, open, hasSkipped, onSkip,
+  scope, item, needs, pairings, getItem, copy, money, canAdd, open, archived, hasSkipped, onSkip,
   onMenu, onConfigure, onReplace, onShare, shared, onPairingEvent,
 }: Props) {
   const lines = useCartStore(state => state.lines);
@@ -202,7 +203,7 @@ export function AIOrderSelection({
   const currentItem = source ? { ...item, price: lineUnitPrice(source), quantity: source.quantity } : item;
   return <AIOrderCard
     item={{ ...currentItem, available: currentItem.available && !unavailable }}
-    copy={copy} orderType={scope.orderType} money={money} canAdd={canAdd} inCart={Boolean(source)}
+    archived={archived} copy={copy} orderType={scope.orderType} money={money} canAdd={canAdd} inCart={Boolean(source)}
     busy={busy} error={error} accessories={accessories} pairing={displayedOffer}
     showPairingFilters={showOffers && (offers.length > 0 || onlyAlcoholFree)}
     showComparePairings={!hasSkipped && !comparePairings && accessories.length > 0 && offers.length > 0}

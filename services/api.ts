@@ -1157,7 +1157,10 @@ export type AIPairing = {
   chef: boolean;
 };
 
+export type AIRememberedDish = { item_id: number; occasion: "general" | "group" | "pairing" | "light" | "discovery" | "dessert" };
+
 export type AIChatResponse = {
+  occasion?: AIRememberedDish["occasion"];
   message: string;
   suggested_items?: AISuggestedItem[];
   quick_replies?: string[];
@@ -1193,6 +1196,7 @@ function aiScopeBody(scope: AIOrderScope) {
 export async function sendAIOrderChat(scope: AIOrderScope, turn: {
   message: string;
   history: AIChatMessage[];
+  remembered?: AIRememberedDish[];
   cart: AIChoice[];
   keep?: AIChoice[];
   replace_item_id?: number;

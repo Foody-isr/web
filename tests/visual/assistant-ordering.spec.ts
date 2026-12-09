@@ -80,7 +80,7 @@ test("mobile pickup composes, prices and removes the pairing on the published pa
   const started = Date.now();
   const panel = await openAssistant(page);
   const recommendation = panel.getByRole("button", { name: ask.fr, exact: true });
-  const mood = panel.getByRole("button", { name: "Léger et frais", exact: true });
+  const mood = panel.getByRole("button", { name: "Healthy · léger et frais", exact: true });
   const idleBackground = await mood.evaluate(button => getComputedStyle(button).backgroundColor);
   await expect(recommendation).toHaveCSS("background-color", idleBackground);
   await expect(panel.getByRole("article")).toHaveCount(0);
@@ -180,7 +180,8 @@ test("precise quantity, budget swap, unknown allergy and provider downtime", asy
     await panel.getByRole("button", { name: "Envoyer", exact: true }).click();
   }
   await send("Deux margheritas à emporter");
-  await expect(panel.getByRole("heading", { name: /2×Margherita/ })).toBeVisible();
+  const latest = panel.locator("[data-assistant-turn]").last();
+  await expect(latest.getByRole("heading", { name: /2×Margherita/ })).toBeVisible();
   await panel.getByRole("button", { name: new RegExp(add.fr) }).click();
   await expect(panel.getByTestId("assistant-cart-total")).toContainText("84");
   await panel.getByRole("button", { name: "Voir le panier", exact: true }).click();
@@ -188,14 +189,14 @@ test("precise quantity, budget swap, unknown allergy and provider downtime", asy
   await cart.getByRole("button", { name: /Retirer.*Margherita|Supprimer.*Margherita/ }).click();
   await cart.getByRole("button", { name: "Fermer", exact: true }).click();
   await send("On est deux, l’un est vegan, on veut partager et on a 100 ₪ en tout.");
-  await expect(panel.getByText("Total des plats").locator("..")).toContainText("62");
+  await expect(latest.getByText("Total des plats").locator("..")).toContainText("62");
   await panel.getByRole("article").filter({ hasText: "Salade de lentilles" }).getByRole("button", { name: "Changer ce plat" }).click();
   await expect(panel.getByRole("heading", { name: "Lentilles au persil", exact: true })).toBeVisible();
-  await expect(panel.getByRole("heading", { name: "Carottes rôties", exact: true })).toBeVisible();
-  await expect(panel.getByText("Total des plats").locator("..")).toContainText("60");
+  await expect(latest.getByRole("heading", { name: "Carottes rôties", exact: true })).toBeVisible();
+  await expect(latest.getByText("Total des plats").locator("..")).toContainText("60");
   await send("Je suis allergique au sésame, que me conseilles-tu ?");
   await expect(panel.getByText("À confirmer avec le restaurant.", { exact: true })).toBeVisible();
-  await expect(panel.getByRole("article")).toHaveCount(0);
+  await expect(latest.getByRole("article")).toHaveCount(0);
   await send("panne_apitest");
   await expect(panel.getByRole("alert")).toContainText("L’assistant est indisponible");
   await panel.getByRole("button", { name: "Voir la carte", exact: true }).click();
@@ -203,7 +204,7 @@ test("precise quantity, budget swap, unknown allergy and provider downtime", asy
   await openAssistant(page);
   await send("On est aussi allergiques aux fraises et au lait.");
   await expect(panel.getByText("À confirmer avec le restaurant.", { exact: true })).toBeVisible();
-  await expect(panel.getByRole("article")).toHaveCount(0);
+  await expect(latest.getByRole("article")).toHaveCount(0);
 });
 
 test("a sold-out pairing cannot change the cart or the photo", async ({ page, request }) => {
@@ -270,4 +271,32 @@ test("QR table guests share an idea and confirm their own quantities", async ({ 
   } finally {
     await other.close();
   }
+});
+
+test("a follow-up stays after its photos and a saved dish survives the next visit", async ({ page }) => {
+  await setup(page);
+  const url = "/r/assistant-fixture/order?type=pickup&lang=fr";
+  await page.goto(url);
+  let panel = await openAssistant(page);
+  await panel.getByRole("button", { name: ask.fr, exact: true }).click();
+  const first = panel.locator("[data-assistant-turn]").first();
+  const photo = first.getByTestId("assistant-composition").getByRole("img").first();
+  await expect(photo).toBeVisible();
+  await first.getByRole("button", { name: "Garder ce plat en favori" }).click();
+  const followUp = "Et qu’est-ce qui irait avec ce plat ?";
+  await panel.getByRole("textbox").fill(followUp);
+  const request = page.waitForRequest(req => req.url().includes("/ai/order-chat") && req.method() === "POST");
+  await panel.getByRole("button", { name: "Envoyer" }).click();
+  expect((await request).postDataJSON().remembered).toEqual([{ item_id: fixture.dish_id, occasion: "general" }]);
+  const question = panel.getByText(followUp, { exact: true });
+  expect(await photo.evaluate((node, next) => !!(node.compareDocumentPosition(next as Node) & Node.DOCUMENT_POSITION_FOLLOWING), await question.elementHandle())).toBe(true);
+  await expect(panel.locator("[data-assistant-turn]")).toHaveCount(2);
+  await expect(first.getByTestId("assistant-composition")).toBeVisible();
+  await expect(panel.getByText("Je regarde la carte…", { exact: true })).toHaveCount(0);
+  await page.reload();
+  panel = await openAssistant(page);
+  await panel.getByRole("button", { name: ask.fr, exact: true }).click();
+  await expect(panel.getByRole("button", { name: "Retirer des favoris" })).toBeVisible();
+  await panel.getByRole("button", { name: "Effacer mes favoris sur cet appareil" }).click();
+  await expect(panel.getByRole("button", { name: "Garder ce plat en favori" })).toBeVisible();
 });

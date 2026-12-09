@@ -1,0 +1,42 @@
+{
+  "files": [
+    {
+      "path": "components/AIOrderAssistant.tsx",
+      "sha256": "fa1c6a66a21b9a0ab9cc0e19d84826bc459f0abf18e39374f3ee05a2770a240d",
+      "disposition": "no-user-impact",
+      "reason": "The updated restaurant assistant conversation and its controls are covered by the guest and settings guides. The other listed platform or ordering procedures keep their existing steps.",
+      "features": [
+        "guest-ordering"
+      ],
+      "baseSha256": "6c922b069718c0e6f447857ef16e484ebe948c0eadbae23d8f639dbbf4a79455"
+    },
+    {
+      "path": "lib/order-assistant-copy.ts",
+      "sha256": "3c674776e6eb4af0ad7e27a2fe4343b89999cf174e0f0caf32752065adfaa5ba",
+      "disposition": "no-user-impact",
+      "reason": "The updated restaurant assistant conversation and its controls are covered by the guest and settings guides. The other listed platform or ordering procedures keep their existing steps.",
+      "features": [
+        "shared-runtime"
+      ],
+      "baseSha256": "cea9bfb80dbcdd6387e4ba81804246c808bb45bbb84c18ffb0327ba7cc895c71"
+    },
+    {
+      "path": "services/api.ts",
+      "sha256": "972f5d6113e72ad62b94b5a2bef7a062515bf0b1c3a319c43acaa19031d20aad",
+      "disposition": "no-user-impact",
+      "reason": "Only the ordering assistant request and reply contracts change in this shared client. Requests, controls and procedures for the other listed features keep their existing behavior.",
+      "features": [
+        "combos",
+        "customers-loyalty-program",
+        "customers-wallet-studio",
+        "guest-catering",
+        "guest-ordering",
+        "menu-product-photos",
+        "orders-events",
+        "orders-internal-sumit-checkout",
+        "stancer-cash-guarantee"
+      ],
+      "baseSha256": "3928da8762957b01c3ccd02372ca0e1b5cf4365f260202845643a66030906858"
+    }
+  ]
+}
