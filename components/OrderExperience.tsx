@@ -5,7 +5,7 @@ import { FramedBackground } from "@/components/website-v3/FramedImage";
 import { WebsiteOrderMenu } from "@/components/website-v3/WebsiteOrderMenu";
 import { WebsiteFulfillmentRegion, WebsiteServiceBar } from "@/components/website-v3/WebsiteServiceBar";
 import { WebsiteOrderEntry, WebsiteOrderLanguages, WebsitePreorderReminder } from "@/components/WebsiteOrderEntry";
-import { ChevronDownIcon, ChevronLeftIcon } from "@heroicons/react/24/outline";
+import { ChatBubbleOvalLeftEllipsisIcon, ChevronDownIcon, ChevronLeftIcon } from "@heroicons/react/24/outline";
 import { useDeliveryAvailability } from "@/hooks/useDeliveryAvailability";
 import { WebsiteFulfillmentDialog } from "@/components/website-v3/WebsiteFulfillmentDialog";
 import { normalizeWebsiteOrder, websiteOrderCopy, websiteOrderMenus } from "@/lib/websiteOrder";
@@ -895,7 +895,7 @@ export function OrderExperience({
     aiOpenRef.current = aiOpen;
   }, [aiOpen]);
 
-  // Proactive AI prompt: show a centered "can I help you?" nudge immediately or
+  // Show the menu invitation immediately or
   // after a delay (only if the cart is still empty), per restaurant settings.
   useEffect(() => {
     if (!restaurant.aiAssistantEnabled || isPreview) return;
@@ -2327,12 +2327,11 @@ export function OrderExperience({
 
       {/* AI ordering assistant launcher — placed opposite the cart, lifted
           above the bottom cart dock when it's showing so they never overlap. */}
-      {restaurant.aiAssistantEnabled && !isPreview && !selectedItem && !isComboMode && !orderDetailsOpen && !aiOpen && !cartOpen && (
+      {restaurant.aiAssistantEnabled && !isPreview && !selectedItem && !isComboMode && !orderDetailsOpen && !aiOpen && !aiNudgeOpen && !cartOpen && (
         <button
           onClick={() => setAiOpen(true)}
-          className="fixed left-6 rtl:left-auto rtl:right-6 z-50 w-14 h-14 rounded-full text-white shadow-lg flex items-center justify-center transition-transform hover:scale-105 active:scale-95"
+          className="fixed start-3 z-50 inline-flex min-h-11 max-w-[calc(100vw-6rem)] items-center gap-2 !rounded-full border border-[#486750] bg-[#1a2d26] px-4 text-sm font-bold text-[#f3f6ed] shadow-lg hover:bg-[#2a4535] focus-visible:outline-offset-2 sm:start-6"
           style={{
-            background: "linear-gradient(135deg, var(--brand), var(--brand-dark, var(--brand)))",
             // Rides on the dock's measured height, so it clears whichever dock
             // is showing (cart bar or dine-in Smart Dock) and drops back down
             // to the plain margin when none is.
@@ -2340,13 +2339,14 @@ export function OrderExperience({
           }}
           aria-label={orderAssistantCopy(locale).title}
         >
-          <span className="text-2xl leading-none">✨</span>
+          <ChatBubbleOvalLeftEllipsisIcon aria-hidden className="size-5 shrink-0" /><span>{orderAssistantCopy(locale).title}</span>
         </button>
       )}
 
       {restaurant.aiAssistantEnabled && !isPreview && (
         <AIProactivePrompt
-          open={aiNudgeOpen && !aiOpen && !selectedItem && !isComboMode && !orderDetailsOpen}
+          open={aiNudgeOpen && !aiOpen && !cartOpen && !selectedItem && !isComboMode && !orderDetailsOpen}
+          orderType={orderType}
           restaurantName={restaurant.name}
           onAccept={() => {
             setAiNudgeOpen(false);
@@ -2374,6 +2374,7 @@ export function OrderExperience({
           restaurantId={restaurantId}
           restaurantName={restaurant.name}
           orderType={orderType}
+          tableLabel={modeChipTableLabel}
           currency={menu.currency}
           menuId={activeMenuId ?? undefined}
           visibleItemIds={visibleItemIds}

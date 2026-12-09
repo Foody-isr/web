@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { ArrowUpIcon, HeartIcon, ShoppingBagIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import { ArrowUpIcon, BuildingStorefrontIcon, ChatBubbleOvalLeftEllipsisIcon, HeartIcon, ShoppingBagIcon, TruckIcon, UserGroupIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { AIOrderSelection, type OpenAssistantItem } from "@/components/AIOrderSelection";
+import { AIOrderWelcome } from "@/components/AIOrderWelcome";
 import { CustomerSignIn } from "@/components/CustomerSignIn";
 import { readAssistantFavorites, updateAssistantFavorites } from "@/lib/assistant-favorites";
 import { assistantCartChoice } from "@/lib/assistant-cart";
@@ -28,6 +29,7 @@ type Props = {
   restaurantName: string;
   orderType: OrderType;
   currency: string;
+  tableLabel?: string;
   menuId?: number;
   visibleItemIds: number[];
   items: MenuItem[];
@@ -62,7 +64,7 @@ const primary = "inline-flex min-h-11 items-center justify-center rounded-xl bg-
 /** Advise guests from the current storefront and keep the standard Foody cart in reach. */
 export function AIOrderAssistant({
   open, onClose, onCart, onConfigure, restaurantId, restaurantName, orderType,
-  currency, menuId, visibleItemIds, items, orderingAvailable, sessionId, guestId,
+  currency, tableLabel, menuId, visibleItemIds, items, orderingAvailable, sessionId, guestId,
 }: Props) {
   const { t, locale, direction } = useI18n();
   const copy = orderAssistantCopy(locale);
@@ -71,6 +73,8 @@ export function AIOrderAssistant({
   const money = useMemo(() => new Intl.NumberFormat(locale, { style: "currency", currency, minimumFractionDigits: 0 }), [locale, currency]);
   const products = useMemo(() => new Map(items.map(item => [Number(item.id), item])), [items]);
   const getItem = useCallback((id: number) => products.get(id), [products]);
+  const coverDish = useMemo(() => items.find(item => item.imageUrl && !item.comboOnly && cartItemQuantityLimit(item, []) > 0), [items]);
+  const ServiceIcon = { pickup: BuildingStorefrontIcon, delivery: TruckIcon, dine_in: UserGroupIcon }[orderType];
   const titleId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const latestQuestion = useRef<HTMLDivElement>(null);
@@ -103,6 +107,25 @@ export function AIOrderAssistant({
     }
     if (!open && panel.open) panel.close();
   }, [open, restaurantId, orderType]);
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const panel = dialog.current;
+    if (!open || !viewport || !panel) return;
+    // On mobile the on-screen keyboard can shrink the visual viewport alone.
+    const fitViewport = () => {
+      if (viewport.scale === 1) {
+        panel.style.setProperty("--assistant-height", `${viewport.height}px`);
+        panel.style.setProperty("--assistant-top", `${viewport.offsetTop}px`);
+      }
+    };
+    fitViewport();
+    viewport.addEventListener("resize", fitViewport);
+    viewport.addEventListener("scroll", fitViewport);
+    return () => {
+      viewport.removeEventListener("resize", fitViewport);
+      viewport.removeEventListener("scroll", fitViewport);
+    };
+  }, [open]);
   useEffect(() => () => request.current?.abort(), []);
   useEffect(() => {
     if (!open || !followReply.current) return;
@@ -276,13 +299,18 @@ export function AIOrderAssistant({
       dir={direction}
       aria-labelledby={titleId}
       onCancel={event => { event.preventDefault(); onClose(); }}
-      className="m-0 mt-auto h-[min(92dvh,48rem)] max-h-none w-full max-w-none overflow-hidden rounded-t-[24px] border border-[#345a5d] bg-[#142326] p-0 text-[#ecf7f3] backdrop:bg-[#0b171b]/65 sm:m-auto sm:w-[min(94vw,54rem)] sm:rounded-[26px]"
+      className="fixed inset-x-0 bottom-auto top-[var(--assistant-top,0px)] m-0 h-[var(--assistant-height,100dvh)] max-h-none w-full max-w-none overflow-hidden border-0 bg-[#162823] p-0 text-[#edf5ed] backdrop:bg-[#091812]/65 focus-visible:outline-none sm:inset-0 sm:m-auto sm:h-[min(90dvh,46rem)] sm:w-[min(94vw,51rem)] sm:rounded-[26px] sm:border sm:border-[#3d5751] sm:shadow-2xl"
     >
       <div className="flex h-full min-h-0 flex-col">
-        <header className="flex shrink-0 items-center gap-3 border-b border-[#365653] px-4 py-3 sm:px-6">
+        <header className="flex shrink-0 items-center gap-2.5 border-b border-[#364d43] bg-[#1a2d26] px-4 pb-3 pt-[max(.75rem,env(safe-area-inset-top))] sm:px-6">
           <div className="min-w-0 flex-1">
             <h2 id={titleId} className="text-base font-extrabold sm:text-lg">{copy.title}</h2>
-            <p className="truncate text-sm text-[#b7cfcb]" dir="auto">{restaurantName}</p>
+            <p className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-[#c4d7c8] sm:text-sm">
+              <ServiceIcon aria-hidden className="size-4 shrink-0" />
+              <span className="shrink-0 font-semibold">{copy.service[orderType].label}</span>
+              <span aria-hidden>·</span><bdi className="truncate">{restaurantName}</bdi>
+              {tableLabel && <bdi className="max-w-[42%] truncate font-semibold">{tableLabel}</bdi>}
+            </p>
           </div>
           <button type="button" className={secondary} onClick={onCart} aria-label={copy.viewCart}>
             <ShoppingBagIcon className="size-5" aria-hidden />
@@ -294,7 +322,7 @@ export function AIOrderAssistant({
           </button>
         </header>
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-4 pt-4 sm:px-6"
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 pb-4 pt-4 sm:px-6 sm:pt-6"
           onScroll={event => {
             if (!loading) return;
             const panel = event.currentTarget;
@@ -322,24 +350,15 @@ export function AIOrderAssistant({
             </section>
           )}
           {ideasError && <p className="mb-3 text-sm text-[#ffdfb2]" role="status">{copy.changed}</p>}
-          {!messages.length && (
-            <div className="py-4 sm:py-7">
-              <p className="mb-4 max-w-[26ch] text-pretty text-[1.65rem] font-extrabold leading-tight tracking-tight sm:text-3xl">{copy.intro}</p>
-              <div className="flex flex-wrap gap-2">
-                {[copy.recommend, copy.group, ...copy.moods].map(text => (
-                  <button key={text} type="button" className={secondary} disabled={loading} onClick={() => void send(text)}>{text}</button>
-                ))}
-                <button type="button" className={secondary} disabled={loading} onClick={() => void reorder()}>{t("aiStartReorder")}</button>
-              </div>
-            </div>
-          )}
+          {!messages.length && <AIOrderWelcome copy={copy} orderType={orderType} dish={coverDish} busy={loading}
+            onAsk={text => void send(text)} onReorder={() => void reorder()} />}
           {signIn && (
             <div className="mb-4 rounded-xl bg-white p-4 text-slate-900">
               <p className="mb-3 text-sm">{t("aiSignInToReorder")}</p>
               <CustomerSignIn onSignedIn={() => void reorder()} />
             </div>
           )}
-          <div className="space-y-4" role="log" aria-live="polite" aria-relevant="additions">
+          <div className="mx-auto w-full max-w-[45rem] space-y-5" role="log" aria-live="polite" aria-relevant="additions">
             {messages.map((message, index) => {
               const latest = index === messages.length - 1;
               if (message.role === "user") return (
@@ -348,7 +367,7 @@ export function AIOrderAssistant({
               const response = message.reply;
               const cards = response?.suggested_items ?? [];
               return <div key={index} className="space-y-3" data-assistant-turn>
-                {message.content && <p ref={latest ? latestText : undefined} dir="auto" className="max-w-[62ch] px-2 py-1 text-sm leading-relaxed">{message.content}</p>}
+                {message.content && <p ref={latest ? latestText : undefined} dir="auto" className="max-w-[62ch] px-1 py-1 text-base leading-relaxed">{message.content}</p>}
                 {response?.meal_total_minor != null && cards.length > 0 && <p className="flex items-center justify-between rounded-xl border border-[#547270] px-3 py-2 text-sm font-bold">
                   {copy.mealTotal}<bdi>{money.format(response.meal_total_minor / 100)}</bdi>
                 </p>}
@@ -381,17 +400,17 @@ export function AIOrderAssistant({
                 </div>}
               </div>;
             })}
-            {replyInProgress ? <p ref={latestText} aria-hidden="true" dir="auto" className="max-w-[62ch] px-2 py-1 text-sm leading-relaxed">{replyInProgress}</p>
+            {replyInProgress ? <p ref={latestText} aria-hidden="true" dir="auto" className="max-w-[62ch] px-1 py-1 text-base leading-relaxed">{replyInProgress}</p>
               : loading && <div role="status" className="flex h-8 items-center gap-1 px-2 text-[#bce4dd]"><span className="sr-only">{copy.loading}</span>
                 {[0, 1, 2].map(dot => <span key={dot} aria-hidden className="size-1.5 rounded-full bg-current motion-safe:animate-pulse" style={{ animationDelay: `${dot * 140}ms` }} />)}
               </div>}
             {error && <p className="px-2 text-sm text-[#ffdfb2]" role="alert">{error}</p>}
           </div>
         </div>
-        <form className="shrink-0 border-t border-[#365653] px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6"
+        <form className="shrink-0 border-t border-[#364d43] bg-[#1a2d26] px-3 pt-2.5 pb-[max(.625rem,env(safe-area-inset-bottom))] sm:px-6"
           onSubmit={event => { event.preventDefault(); void send(query); }}>
-          <div className="flex items-end gap-2">
-            <textarea aria-label={copy.placeholders} placeholder={copy.placeholders} rows={1} maxLength={1000} value={query}
+          <div className="mx-auto flex w-full max-w-[45rem] items-end gap-2 rounded-[24px] border border-[#587466] bg-[#253b30] p-1 focus-within:border-[#b6d7bc]">
+            <textarea aria-label={copy.messageLabel} placeholder={copy.placeholders} rows={1} enterKeyHint="send" maxLength={1000} value={query}
               onChange={event => setQuery(event.target.value)}
               onKeyDown={event => {
                 if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -400,8 +419,8 @@ export function AIOrderAssistant({
                 }
               }}
               dir="auto"
-              className="min-h-11 flex-1 resize-none rounded-xl border border-[#587674] bg-[#203638] px-3.5 py-2.5 text-base text-[#ecf7f3] placeholder:text-[#aac4c2] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#bce4dd]" />
-            <button type="submit" aria-label={copy.send} disabled={loading || !query.trim()} className={`${primary} size-11 px-0`}><ArrowUpIcon className="size-5" aria-hidden /></button>
+              className="max-h-28 min-h-11 min-w-0 flex-1 resize-none [field-sizing:content] border-0 bg-transparent px-3 py-2.5 text-base leading-6 text-[#eff5e9] placeholder:text-[#b7c8b9] focus:outline-none" />
+            <button type="submit" aria-label={copy.send} disabled={loading || !query.trim()} className={`${primary} size-11 shrink-0 !rounded-full px-0`}><ArrowUpIcon className="size-5" aria-hidden /></button>
           </div>
           {favoritesError && <p role="status" className="mt-2 text-sm">{copy.favoritesUnavailable}</p>}
           {(favorites.length > 0 || favoritesError) && <button type="button" className="mt-1 min-h-9 px-2 text-xs text-[#b7cfcb] underline" onClick={() => changeFavorite()}>{copy.clearFavorites}</button>}
@@ -412,91 +431,32 @@ export function AIOrderAssistant({
   );
 }
 
-/**
- * AIProactivePrompt is the lightweight "Can I help you order?" nudge shown in
- * the middle of the screen (immediately or after a delay, per restaurant
- * settings). Accepting opens the full assistant; dismissing hides it.
- */
+/** Offer help alongside the menu until the guest accepts or dismisses the invitation. */
 export function AIProactivePrompt({
-  open,
-  onAccept,
-  onDismiss,
-  restaurantName,
+  open, onAccept, onDismiss, restaurantName, orderType,
 }: {
   open: boolean;
   onAccept: () => void;
   onDismiss: () => void;
   restaurantName: string;
+  orderType: OrderType;
 }) {
-  const { t, direction } = useI18n();
+  const { t, locale, direction } = useI18n();
+  const copy = orderAssistantCopy(locale);
   if (!open) return null;
 
-  const message = (
-    t("aiGreeting") ||
-    "Hi! I'm {name}'s ordering assistant. Want me to help you put together your order?"
-  ).replace("{name}", restaurantName);
-
-  return (
-    <div
-      className="fixed inset-0 z-[68] flex items-center justify-center p-4"
-      dir={direction}
-    >
-      <div
-        className="ai-nudge-fade absolute inset-0 bg-slate-900/40 backdrop-blur-sm"
-        onClick={onDismiss}
-        aria-hidden
-      />
-      <div className="ai-nudge-in relative w-full max-w-[340px] bg-white rounded-[24px] shadow-2xl ring-1 ring-black/5 overflow-hidden">
-        <button
-          onClick={onDismiss}
-          className="absolute top-3 end-3 w-8 h-8 rounded-full text-slate-400 hover:bg-slate-100 flex items-center justify-center transition"
-          aria-label={t("close") || "Close"}
-        >
-          <svg className="w-4.5 h-4.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
-        <div className="px-6 pt-7 pb-6 text-center">
-          <div className="ai-nudge-grad ai-nudge-bob mx-auto w-16 h-16 rounded-full flex items-center justify-center text-3xl text-white shadow-lg">
-            ✨
-          </div>
-          <p className="mt-4 text-[15px] leading-relaxed text-slate-800 font-medium">
-            {message}
-          </p>
-          <div className="mt-5 flex flex-col gap-2">
-            <button
-              onClick={onAccept}
-              className="ai-nudge-grad w-full py-3 rounded-xl text-white font-bold shadow-md active:scale-[0.98] transition"
-            >
-              {t("aiYesHelp") || "Yes, help me"}
-            </button>
-            <button
-              onClick={onDismiss}
-              className="w-full py-2.5 rounded-xl text-slate-500 font-semibold hover:bg-slate-100 transition"
-            >
-              {t("aiNoThanks") || "No thanks"}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <style jsx global>{`
-        @keyframes aiNudgeIn {
-          from { opacity: 0; transform: translateY(14px) scale(0.95); }
-          to { opacity: 1; transform: none; }
-        }
-        @keyframes aiNudgeFade { from { opacity: 0; } to { opacity: 1; } }
-        @keyframes aiNudgeBob {
-          0%, 100% { transform: translateY(0); }
-          50% { transform: translateY(-5px); }
-        }
-        .ai-nudge-grad { background: linear-gradient(135deg, var(--brand), var(--brand-dark, var(--brand))); }
-        .ai-nudge-in { animation: aiNudgeIn 0.32s cubic-bezier(0.2, 0.9, 0.25, 1) both; }
-        .ai-nudge-fade { animation: aiNudgeFade 0.25s ease both; }
-        @media (prefers-reduced-motion: reduce) {
-          .ai-nudge-in, .ai-nudge-fade, .ai-nudge-bob { animation: none; }
-        }
-      `}</style>
+  return <aside dir={direction} aria-label={copy.title}
+    className="fixed inset-x-3 z-[68] mx-auto max-w-sm rounded-[22px] border border-[#466252] bg-[#1a2d26] p-4 text-[#f1f5eb] shadow-xl sm:inset-x-auto sm:start-6 sm:mx-0"
+    style={{ bottom: "calc(max(0.75rem, env(safe-area-inset-bottom)) + var(--bottom-dock-h, 0px))" }}>
+    <div className="flex items-center gap-2 text-sm text-[#c9dacb]">
+      <ChatBubbleOvalLeftEllipsisIcon aria-hidden className="size-5 shrink-0" />
+      <bdi className="truncate font-semibold">{restaurantName}</bdi><span aria-hidden>·</span>
+      <span className="shrink-0">{copy.service[orderType].label}</span>
     </div>
-  );
+    <p className="my-3 text-balance font-serif text-2xl leading-tight">{copy.service[orderType].title}</p>
+    <div className="flex flex-wrap gap-2">
+      <button type="button" onClick={onAccept} className={primary}>{t("aiYesHelp")}</button>
+      <button type="button" onClick={onDismiss} className={secondary}>{t("aiNoThanks")}</button>
+    </div>
+  </aside>;
 }
