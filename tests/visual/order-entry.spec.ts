@@ -751,7 +751,7 @@ test("opening the assistant from a browsing-only menu resumes after choosing a s
   const chooser = page.locator(".website-entry-dialog[open]");
   await expect(chooser).toBeVisible();
   await expect(page.getByRole("dialog", { name: "Assistant de commande" })).toHaveCount(0);
-  const confirm = chooser.getByRole("button", { name: /Confirmer le retrait|Mettre à jour/ });
+  const confirm = chooser.getByRole("button", { name: "Enregistrer les modifications", exact: true });
   await confirm.click();
   const assistant = page.getByRole("dialog", { name: "Assistant de commande" });
   await expect(assistant.getByRole("heading", { name: "Qu’est-ce qu’on emporte ?" })).toBeVisible();
