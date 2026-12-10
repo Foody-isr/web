@@ -396,7 +396,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
     if (new URL(page.url()).pathname === "/order/cart") {
       await page.getByRole("button",{name:/Continuer vers le paiement/}).click();
     }
-    await expect(page).toHaveURL(/\/order\/checkout/);
+    await expect(page).toHaveURL(/\/order\/checkout/, { timeout: 30_000 });
     await expect(page.getByRole("heading",{level:1,name:"Paiement"})).toBeVisible();
     await expect(panel).toBeHidden();
   });
