@@ -333,6 +333,9 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
   test(`review and edit an entire configured meal at ${viewport.width}px before checkout`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await setup(page);
+    await page.addInitScript(() => sessionStorage.setItem("foody-website-cart-selection", JSON.stringify({
+      state: { selections: { "1": { orderType: "pickup", cataloguePage: "order" } } }, version: 0,
+    })));
     if (viewport.width === 390) {
       // Models can itemize the chosen companion as a standalone product in the same meal.
       await page.route("**/ai/order-chat?*", async route => {
@@ -388,5 +391,13 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
     await expect(cart).toContainText("Grande");
     await expect(cart).toContainText("Basilic");
     await expect(cart).toContainText("148");
+    await cart.getByRole("button",{name:/Continuer vers le panier|Passer à la caisse/}).click();
+    await expect(page).toHaveURL(/\/order\/(cart|checkout)/);
+    if (new URL(page.url()).pathname === "/order/cart") {
+      await page.getByRole("button",{name:/Continuer vers le paiement/}).click();
+    }
+    await expect(page).toHaveURL(/\/order\/checkout/);
+    await expect(page.getByRole("heading",{level:1,name:"Paiement"})).toBeVisible();
+    await expect(panel).toBeHidden();
   });
 }

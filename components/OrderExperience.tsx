@@ -1256,6 +1256,9 @@ export function OrderExperience({
 
   const startCheckout = () => {
     if (isPreview) return; // view-only preview: checkout is disabled
+    // Continuing from the mini-cart ends the assistant visit. A later click in the cart must not reopen it.
+    cartFromAssistant.current = false;
+    setCartOpen(false);
     const checkoutParams = new URLSearchParams({
       restaurantId,
       orderType,
@@ -1281,7 +1284,6 @@ export function OrderExperience({
   const openCart = (event?: React.MouseEvent<HTMLElement>) => {
     event?.currentTarget.focus({ preventScroll: true });
     if (isWebsiteOrder) {
-      setCartOpen(false);
       startCheckout();
     } else {
       setCartOpen(true);
