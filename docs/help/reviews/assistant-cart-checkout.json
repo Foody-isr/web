@@ -1,0 +1,17 @@
+{
+  "files": [
+    {
+      "path": "components/OrderExperience.tsx",
+      "baseSha256": "2ceaaf7359b972da4173987814eb06f663d01e4048fd87059d69527afdf62d13",
+      "sha256": "d1231bcf625f224f92701ec6d1eb55aaba582ed168b12558d4641551e413932a",
+      "features": [
+        "combos",
+        "website-navigation",
+        "guest-ordering",
+        "orders-events"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "The existing guest ordering assistant and shopping cart guides already direct the customer to review the cart and continue to checkout. Dismissing the mini-cart when continuing prevents desktop outside clicks from returning to the chat. The checkout steps, navigation controls, combo options and order events follow their documented procedures."
+    }
+  ]
+}
