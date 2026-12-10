@@ -15,6 +15,7 @@ const minor = (value: number) => Math.round(value * 100);
 export type OpenAssistantItem = (item: MenuItem, quantity: number, link?: CartLine["assistantPairing"]) => void;
 
 type Props = {
+  sourceLineId?: string;
   scope: AIOrderScope;
   item: AISuggestedItem;
   needs?: AIAdviceNeeds;
@@ -52,11 +53,11 @@ function safeAdd(scope: AIOrderScope, product: MenuItem, price: number, count: n
 
 /** Validate recommendation actions, then use ordinary Foody cart and item actions. */
 export function AIOrderSelection({
-  scope, item, needs, pairings, getItem, copy, money, canAdd, open, archived, hasSkipped, onSkip,
+  scope, item, sourceLineId, needs, pairings, getItem, copy, money, canAdd, open, archived, hasSkipped, onSkip,
   onMenu, onConfigure, onReplace, onShare, shared, onPairingEvent,
 }: Props) {
   const lines = useCartStore(state => state.lines);
-  const source = currentLine(lines, item.id, scope.menuId);
+  const source = sourceLineId ? lines.find(line => line.id === sourceLineId) : currentLine(lines, item.id, scope.menuId);
   const accessories = assistantAccessories(lines, item.id, source);
   const [offers, setOffers] = useState(pairings);
   const [onlyAlcoholFree, setOnlyAlcoholFree] = useState(false);
@@ -157,7 +158,7 @@ export function AIOrderSelection({
   async function accept(offer: AIPairing) {
     await perform(async signal => {
       const cart = useCartStore.getState().lines;
-      const main = currentLine(cart, item.id, scope.menuId);
+      const main = sourceLineId ? cart.find(line => line.id === sourceLineId) : currentLine(cart, item.id, scope.menuId);
       const choice: AIChoice = main ? assistantCartChoice(main) : { item_id: item.id, quantity: 0 };
       const fresh = await fetchAIOrderAdvice(scope, {
         choice, needs, cart: cart.map(assistantCartChoice),

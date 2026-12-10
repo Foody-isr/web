@@ -35,3 +35,12 @@ export function assistantAccessories(lines: CartLine[], itemId: number, source?:
   }
   return accessories;
 }
+
+/** Send guest-authored choice notes only to checkout validation, never to the model. */
+export function assistantQuoteChoice(line: CartLine): AIChoice {
+  const choice = assistantCartChoice(line);
+  return { ...choice, variant_note: line.selectedVariantNote,
+    modifiers: choice.modifiers?.map((m, i) => ({ ...m, note: line.modifiers?.[i].note })),
+    options: choice.options?.map((o, i) => ({ ...o, note: line.optionSelections?.[i].note })),
+  };
+}

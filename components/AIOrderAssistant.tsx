@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ArrowUpIcon, BookOpenIcon, BuildingStorefrontIcon, ChatBubbleOvalLeftEllipsisIcon, HeartIcon, ShoppingBagIcon, TruckIcon, UserGroupIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { AIOrderSelection, type OpenAssistantItem } from "@/components/AIOrderSelection";
+import { AIOrderMeal, type MealDraft } from "@/components/AIOrderMeal";
 import { AIOrderWelcome } from "@/components/AIOrderWelcome";
 import { CustomerSignIn } from "@/components/CustomerSignIn";
 import { readAssistantFavorites, updateAssistantFavorites } from "@/lib/assistant-favorites";
@@ -39,7 +40,7 @@ type Props = {
   guestId?: string;
 };
 
-type ThreadMessage = AIChatMessage & { reply?: AIChatResponse; pairings?: Map<number, AIPairing[]> };
+type ThreadMessage = AIChatMessage & { reply?: AIChatResponse; pairings?: Map<number, AIPairing[]>; kept?: Map<number,MealDraft> };
 
 function assistantMessage(reply: AIChatResponse): ThreadMessage {
   const pairings = new Map<number, AIPairing[]>();
@@ -82,6 +83,9 @@ export function AIOrderAssistant({
   const latestQuestion = useRef<HTMLDivElement>(null);
   const latestText = useRef<HTMLParagraphElement>(null);
   const followReply = useRef(true);
+  const latestDrafts = useRef(new Map<number, MealDraft>());
+  const rememberDraft = useCallback((draft: MealDraft) => { latestDrafts.current.set(draft.card.id,draft); }, []);
+  const confirmMeal = useRef<(() => Promise<void>) | null>(null);
   const request = useRef<AbortController | null>(null);
   const [messages, setMessages] = useState<ThreadMessage[]>([]);
   const [favorites, setFavorites] = useState<AIRememberedDish[]>([]);
@@ -179,6 +183,16 @@ export function AIOrderAssistant({
   async function send(text: string, replace?: AISuggestedItem) {
     const content = text.trim();
     if (!content || request.current) return;
+    const explicitAdd = /^(?:(?:oui|ok|yes|כן)[, ]+)?(?:ajout(?:e|ez)(?: le| la| tout| cette sélection| ce repas| le repas| les plats)*(?: au panier)?|add (?:it|them|the meal|everything|all)(?: to (?:my |the )?cart)?|(?:להוסיף|תוסיף|הוסף) (?:הכול|הכל|את הארוחה)(?: לסל)?)[.! ]*$/iu.test(content);
+    const acceptance = /^(?:oui|ok(?:ay)?|c[’']est bon pour moi|on prend|ça me va|yes|looks good|כן|מעולה)[.! ]*$/iu.test(content);
+    // A bare yes to a question about a drink or a size is still a chat reply.
+    const asksToAddMeal = /(?:ajout(?:e|er) (?:le|ce) repas au panier|add (?:this|the) meal to (?:your |the )?cart|להוסיף את הארוחה לסל)[^?？]{0,8}[?？]$/iu.test(reply?.message.trim() ?? "");
+    const fullProposal = reply && !reply.quick_replies?.length && (!/[?？]/u.test(reply.message) || asksToAddMeal) && !reply.needs_confirmation;
+    if (!replace && confirmMeal.current && (explicitAdd || acceptance && fullProposal)) {
+      setQuery("");
+      await confirmMeal.current();
+      return;
+    }
     const controller = new AbortController();
     request.current = controller;
     const user: AIChatMessage = { role: "user", content };
@@ -190,6 +204,10 @@ export function AIOrderAssistant({
     setQuickSelected([]);
     const lines = useCartStore.getState().lines;
     const keep = replace ? displayed.filter(item => item.id !== replace.id) : [];
+    const kept = replace ? new Map(keep.flatMap(item => {
+      const draft = latestDrafts.current.get(item.id);
+      return draft ? [[item.id,draft] as const] : [];
+    })) : undefined;
     try {
       const next = await sendAIOrderChat(scope, {
         message: content,
@@ -198,7 +216,11 @@ export function AIOrderAssistant({
         cart: lines.map(assistantCartChoice),
         ...(replace ? {
           replace_item_id: replace.id,
-          keep: keep.map(item => ({ item_id: item.id, quantity: item.quantity ?? 1 })),
+          keep: keep.flatMap(item => {
+            const draft=kept?.get(item.id);
+            return draft?.line ? [assistantCartChoice(draft.line), ...(draft.selected && draft.drink ? [assistantCartChoice(draft.drink)] : [])] :
+              [{ item_id:item.id, quantity:item.quantity ?? 1 }];
+          }),
         } : {}),
       }, controller.signal, text => {
         if (!controller.signal.aborted) setReplyInProgress(previous => previous + text);
@@ -207,10 +229,12 @@ export function AIOrderAssistant({
       const changed = replace && next.suggested_items?.[0];
       const selection = replace && changed ? {
         ...next,
+        selection: reply?.selection ?? next.selection,
         suggested_items: displayed.map(item => item.id === replace.id ? changed : item),
         pairings: [...(reply?.pairings ?? []).filter(pairing => pairing.source_id !== replace.id), ...(next.pairings ?? [])],
       } : next;
-      setMessages(previous => [...previous, assistantMessage(selection)]);
+      latestDrafts.current.clear();
+      setMessages(previous => [...previous, { ...assistantMessage(selection), kept }]);
     } catch {
       if (!controller.signal.aborted) setError(copy.unavailable);
     } finally {
@@ -368,13 +392,30 @@ export function AIOrderAssistant({
               );
               const response = message.reply;
               const cards = response?.suggested_items ?? [];
+              const canPrepare = !!response?.selection && orderingAvailable && response.can_add && cards.length > 0 &&
+                cards.every(card => products.get(card.id)?.itemType !== "combo");
+              const together = response?.selection === "together";
+              const favoriteButton = (item: AISuggestedItem) => {
+                const saved = favorites.some(dish => dish.item_id === item.id);
+                return <button type="button" aria-pressed={saved} aria-label={saved ? copy.removeFavorite : copy.saveFavorite}
+                  title={saved ? copy.removeFavorite : copy.saveFavorite}
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-[#c1dad5] hover:bg-white/10"
+                  onClick={() => changeFavorite({ item_id:item.id, occasion:response?.occasion ?? "general" }, !saved)}>
+                  <HeartIcon className={`size-5 ${saved ? "fill-current" : ""}`} aria-hidden /></button>;
+              };
               return <div key={index} className="space-y-3" data-assistant-turn>
                 {message.content && <p ref={latest ? latestText : undefined} dir="auto" className="max-w-[62ch] px-1 py-1 text-base leading-relaxed">{message.content}</p>}
-                {response?.meal_total_minor != null && cards.length > 0 && <p className="flex items-center justify-between rounded-xl border border-[#547270] px-3 py-2 text-sm font-bold">
+                {!canPrepare && response?.meal_total_minor != null && cards.length > 0 && <p className="flex items-center justify-between rounded-xl border border-[#547270] px-3 py-2 text-sm font-bold">
                   {copy.mealTotal}<bdi>{money.format(response.meal_total_minor / 100)}</bdi>
                 </p>}
-                {cards.filter(item => products.has(item.id)).map(item => {
-                  const favorite = favorites.some(dish => dish.item_id === item.id);
+                {canPrepare ? (together ? [cards] : cards.map(card => [card])).map(group =>
+                  <AIOrderMeal key={group[0].id} cards={group} kept={message.kept} onDraft={latest ? rememberDraft : undefined} pairings={message.pairings} needs={response?.needs}
+                    scope={scope} copy={copy} money={money.format} getItem={getItem} restaurantName={restaurantName}
+                    canAdd={!!canPrepare} open={open} archived={!latest || loading} onMenu={onClose} onConfigure={onConfigure}
+                    onReplace={latest && together && cards.length>1 ? item => void send(copy.replaceRequest.replace("{name}",item.name),item) : undefined}
+                    onShare={guestId && sessionId ? share : undefined} shared={ideas} favorite={favoriteButton} onPairingEvent={pairingEvent}
+                    confirmRef={latest && (together || cards.length===1) ? confirmMeal : undefined} />
+                ) : cards.filter(item => products.has(item.id)).map(item => {
                   return <div key={item.id}>
                     <AIOrderSelection archived={!latest || loading} scope={scope} item={item} needs={response?.needs} pairings={message.pairings?.get(item.id) ?? emptyPairings}
                       getItem={getItem} copy={copy} money={money.format} canAdd={orderingAvailable && response?.can_add === true} open={open && latest && !loading}
@@ -382,10 +423,7 @@ export function AIOrderAssistant({
                       onMenu={onClose} onConfigure={onConfigure}
                       onReplace={latest && response?.meal_total_minor != null && cards.length > 1 ? () => void send(copy.replaceRequest.replace("{name}", item.name), item) : undefined}
                       onShare={guestId && sessionId ? () => share(item) : undefined} shared={ideas.includes(item.id)} onPairingEvent={pairingEvent} />
-                    <button type="button" aria-pressed={favorite} className="mt-1 inline-flex min-h-11 items-center gap-2 px-3 text-sm text-[#c1dad5]"
-                      onClick={() => changeFavorite({ item_id: item.id, occasion: response?.occasion ?? "general" }, !favorite)}>
-                      <HeartIcon className={`size-4 ${favorite ? "fill-current" : ""}`} aria-hidden />{favorite ? copy.removeFavorite : copy.saveFavorite}
-                    </button>
+                    {favoriteButton(item)}
                   </div>;
                 })}
                 {latest && !loading && (response?.quick_replies?.length ?? 0) > 0 && <div className="flex flex-wrap gap-2">

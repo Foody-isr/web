@@ -1,0 +1,31 @@
+{
+  "files": [
+    {
+      "path": "services/api.ts",
+      "baseSha256": "972f5d6113e72ad62b94b5a2bef7a062515bf0b1c3a319c43acaa19031d20aad",
+      "sha256": "719a7e2f3b3620bf285e829f8a0edd4d87ad0d1a5f27034a23f0311f425f6ed7",
+      "features": [
+        "combos",
+        "guest-catering",
+        "menu-product-photos",
+        "orders-internal-sumit-checkout",
+        "stancer-cash-guarantee",
+        "orders-events",
+        "customers-loyalty-program"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "This change adds choice and quote fields to ordering-assistant responses. Other callers continue to use their existing request, menu image, combo, payment and fulfillment contracts."
+    },
+    {
+      "path": "store/useCartStore.ts",
+      "baseSha256": "c6a75a0139d56b8fe62543e56eb183d1c529695e71809c3118b5b96d45eb30ec",
+      "sha256": "7056f544974f5c889a57ac70faa643ca97caadfe96a49aa56ac680c5e04b1b30",
+      "features": [
+        "delivery-dispatch",
+        "orders-events"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "Only confirmation in the guest ordering assistant calls the new batch cart action. Delivery dispatch and order events still start from the existing checkout and order lifecycle."
+    }
+  ]
+}
