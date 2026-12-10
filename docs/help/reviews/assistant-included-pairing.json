@@ -1,0 +1,26 @@
+{
+  "files": [
+    {
+      "path": "components/AIOrderAssistant.tsx",
+      "baseSha256": "726bd599c94f086413f6058d31a84fdbdcaf207b71f8deda6dad0961e079c911",
+      "sha256": "1882ffabe1fa2bce781288b9a3013661fa0c70c25b242786aa2fc11bbe1a10be",
+      "features": [
+        "guest-ordering",
+        "guest-ordering-assistant"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "The published ordering assistant guide already describes a companion included beside the dish, one editable selection and a single confirmation. Showing the same verified combination when the provider sends its two products separately restores that documented workflow. No additional guest, checkout or shared runtime procedure is introduced."
+    },
+    {
+      "path": "lib/assistant-proposal.ts",
+      "baseSha256": "4579bfa71091c4e759ad753c0a4a78d93b7a5a99121f2d628c83d2553022a434",
+      "sha256": "890588a83ed5eef2a6971a3ca9489a1f38a0eb92e7e5418aea85d0deb8176794",
+      "features": [
+        "guest-ordering-assistant",
+        "shared-runtime"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "The published ordering assistant guide already describes a companion included beside the dish, one editable selection and a single confirmation. Showing the same verified combination when the provider sends its two products separately restores that documented workflow. No additional guest, checkout or shared runtime procedure is introduced."
+    }
+  ]
+}

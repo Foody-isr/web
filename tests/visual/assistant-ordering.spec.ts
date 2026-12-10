@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import type { AIChatResponse } from "../../services/api";
 
 const api = process.env.FOODY_ASSISTANT_TEST_API ?? "http://127.0.0.1:43249";
 const dish = "Feuilleté épinards & feta";
@@ -332,6 +333,20 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
   test(`review and edit an entire configured meal at ${viewport.width}px before checkout`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await setup(page);
+    if (viewport.width === 390) {
+      // Models can itemize the chosen companion as a standalone product in the same meal.
+      await page.route("**/ai/order-chat?*", async route => {
+        const response = await route.fetch({ headers: { ...route.request().headers(), accept: "application/json" } });
+        const meal: AIChatResponse = await response.json();
+        const chosen = meal.pairings?.find(offer => offer.source_id === fixture.dish_id && offer.item?.id === fixture.lemon_id);
+        expect(chosen?.item?.choice).toBeDefined();
+        meal.suggested_items = [
+          ...(meal.suggested_items ?? []).map(item => ({ ...item, pairing_item_id: undefined })),
+          chosen!.item!,
+        ];
+        await route.fulfill({ json: meal });
+      });
+    }
     await page.goto("/r/assistant-fixture/order?type=pickup&lang=fr");
     const panel = await openAssistant(page);
     await panel.getByRole("textbox").fill("Un repas garni à partager");
