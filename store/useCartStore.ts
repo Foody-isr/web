@@ -29,6 +29,8 @@ type CartStore = {
     sourceMenuId?: number,
     assistantPairing?: CartLine["assistantPairing"]
   ) => void;
+  /** Append a fully verified meal only while the quoted cart snapshot is current. */
+  addMeal: (restaurantId: string, previous: CartLine[], additions: CartLine[]) => boolean;
   addCombo: (
     comboId: number,
     comboName: string,
@@ -46,7 +48,8 @@ type CartStore = {
   total: () => number;
 };
 
-const createLineId = () => {
+/** Allocate stable line IDs so proposed accompaniments can refer to their dish. */
+export const createLineId = () => {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
     return crypto.randomUUID();
   }
@@ -96,6 +99,20 @@ export const useCartStore = create<CartStore>()(
         const lines = get().lines;
         if (lines === previous) reportCommerceEvent('cart.add_failed');
         else if (previous.length === 0) reportCommerceEvent('cart.item_added');
+      },
+      addMeal: (restaurantId, previous, additions) => {
+        if (!additions.length) return false;
+        const state = get();
+        if (state.restaurantId !== restaurantId || state.lines !== previous) return false;
+        const next = [...previous];
+        for (const line of additions) {
+          if (!Number.isInteger(line.quantity) || line.quantity < 1 || next.some(existing => existing.id === line.id) ||
+              line.quantity > cartItemQuantityLimit(line.item, next)) return false;
+          next.push(line);
+        }
+        set({ lines: next });
+        if (!previous.length) reportCommerceEvent('cart.item_added');
+        return true;
       },
       addCombo: (comboId, comboName, comboPrice, selections, quantity = 1, orderBatch, sourceMenuId) => {
         const wasEmpty = get().lines.length === 0;

@@ -191,11 +191,11 @@ test("precise quantity, budget swap, unknown allergy and provider downtime", asy
   await cart.getByRole("button", { name: /Retirer.*Margherita|Supprimer.*Margherita/ }).click();
   await cart.getByRole("button", { name: "Fermer", exact: true }).click();
   await send("On est deux, l’un est vegan, on veut partager et on a 100 ₪ en tout.");
-  await expect(latest.getByText("Total des plats").locator("..")).toContainText("62");
+  await expect(latest.getByRole("button", { name: /Ajouter le repas au panier/ })).toContainText("62");
   await panel.getByRole("article").filter({ hasText: "Salade de lentilles" }).getByRole("button", { name: "Changer ce plat" }).click();
   await expect(panel.getByRole("heading", { name: "Lentilles au persil", exact: true })).toBeVisible();
   await expect(latest.getByRole("heading", { name: "Carottes rôties", exact: true })).toBeVisible();
-  await expect(latest.getByText("Total des plats").locator("..")).toContainText("60");
+  await expect(latest.getByRole("button", { name: /Ajouter le repas au panier/ })).toContainText("60");
   await send("Je suis allergique au sésame, que me conseilles-tu ?");
   await expect(panel.getByText("À confirmer avec le restaurant.", { exact: true })).toBeVisible();
   await expect(latest.getByRole("article")).toHaveCount(0);
@@ -209,19 +209,22 @@ test("precise quantity, budget swap, unknown allergy and provider downtime", asy
   await expect(latest.getByRole("article")).toHaveCount(0);
 });
 
-test("a sold-out pairing cannot change the cart or the photo", async ({ page, request }) => {
+test("a sold-out drink rejects the whole selection before anything reaches the cart", async ({ page, request }) => {
   await setup(page);
   await page.goto("/r/assistant-fixture/order?type=pickup&lang=fr");
   const panel = await openAssistant(page);
-  await panel.getByRole("button", { name: ask.fr, exact: true }).click();
-  const pairing = panel.getByRole("button", { name: /Ajouter Citronnade/ });
-  await expect(pairing).toBeVisible();
+  await panel.getByRole("textbox").fill("Un repas garni à partager");
+  await panel.getByRole("button",{name:"Envoyer"}).click();
+  const add = panel.getByRole("button",{name:/Ajouter le repas au panier/});
+  await expect(add).toBeEnabled();
   expect((await request.post(`${api}/fixture/sell-out`)).ok()).toBeTruthy();
   try {
-    await pairing.click();
+    await add.click();
     await expect(panel.getByRole("alert")).toContainText("a changé");
     await expect(panel.getByTestId("assistant-cart-total")).toHaveCount(0);
-    await expect(panel.getByRole("img", { name: "Citronnade" })).toHaveCount(0);
+    await panel.getByRole("button",{name:"Enlever Citronnade de la sélection"}).click();
+    await add.click();
+    await expect(panel.getByTestId("assistant-cart-total")).toContainText("138");
   } finally {
     await request.post(`${api}/fixture/sell-out?reset=true`);
   }
@@ -324,3 +327,51 @@ test("the mobile composer and service actions stay in reach at a narrow width", 
   expect((await outgoing).postDataJSON()).toMatchObject({ order_type: "pickup", message: "Quel repas me conseillez-vous à emporter ?" });
   await expect(panel.getByRole("article").first()).toBeVisible();
 });
+
+for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+  test(`review and edit an entire configured meal at ${viewport.width}px before checkout`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await setup(page);
+    await page.goto("/r/assistant-fixture/order?type=pickup&lang=fr");
+    const panel = await openAssistant(page);
+    await panel.getByRole("textbox").fill("Un repas garni à partager");
+    await panel.getByRole("button", { name: "Envoyer" }).click();
+    const pizza = panel.getByRole("article").filter({ hasText: "Margherita" });
+    const pastry = panel.getByRole("article").filter({ hasText: dish });
+    const addMeal = panel.getByRole("button",{name:/Ajouter le repas au panier/});
+    await expect(addMeal).toContainText("150");
+    await expect(pizza).toContainText("Grande · Champignons");
+    await expect(pastry.getByRole("button",{name:"Enlever Citronnade de la sélection"})).toHaveAttribute("aria-pressed","true");
+    await expect(pastry.getByTestId("assistant-composition").getByRole("img",{name:"Citronnade"})).toBeVisible();
+    expect(await pastry.evaluate(node=>node.scrollWidth<=node.clientWidth && node.clientHeight<=340)).toBe(true);
+    await expect(panel.getByTestId("assistant-cart-total")).toHaveCount(0);
+    await pizza.getByRole("button",{name:"Modifier",exact:true}).click();
+    const editor = panel.getByRole("dialog",{name:"Margherita"});
+    await editor.getByText("Champignons",{exact:true}).click();
+    await editor.getByText("Basilic",{exact:true}).click();
+    await editor.getByRole("button",{name:/Garder mes choix/}).click();
+    await expect(editor).toHaveCount(0);
+    await expect(pizza).toContainText("Grande · Basilic");
+    await expect(addMeal).toContainText("148");
+    await expect(panel.getByTestId("assistant-cart-total")).toHaveCount(0);
+    await pastry.getByRole("button",{name:"Enlever Citronnade de la sélection"}).click();
+    await expect(addMeal).toContainText("136");
+    await pastry.getByRole("button",{name:"Inclure Citronnade"}).click();
+    if (viewport.width < 600) {
+      await panel.getByRole("textbox").fill("Oui, ajoute tout au panier");
+      await panel.getByRole("button", { name:"Envoyer" }).click();
+    } else {
+      await addMeal.evaluate((b: HTMLButtonElement) => { b.click(); b.click(); });
+    }
+    await expect(panel.getByTestId("assistant-cart-total")).toContainText("148");
+    const lines = await page.evaluate(() => JSON.parse(localStorage.getItem("foody-cart")!).state.lines);
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toMatchObject({ quantity:2, selectedVariantName:"Grande", selectedVariantPrice:50, modifiers:[{name:"Basilic",priceDelta:2}] });
+    expect(lines[2].assistantPairing.sourceLineId).toEqual(lines[1].id);
+    await panel.getByRole("button",{name:"Voir le panier",exact:true}).click();
+    const cart = page.getByRole("dialog",{name:/Votre panier/});
+    await expect(cart).toContainText("Grande");
+    await expect(cart).toContainText("Basilic");
+    await expect(cart).toContainText("148");
+  });
+}

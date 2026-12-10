@@ -1106,6 +1106,8 @@ export interface AIProductMedia {
 }
 
 export interface AISuggestedItem {
+  choice?: AIChoice;
+  pairing_item_id?: number;
   id: number;
   name: string;
   description: string;
@@ -1138,8 +1140,9 @@ export type AIChoice = {
   item_id: number;
   quantity: number;
   variant_id?: number;
-  modifiers?: { modifier_id: number; selection_index?: number; applied: boolean; operator?: string }[];
-  options?: { option_set_id: number; option_id: number; selection_index: number }[];
+  variant_note?: string;
+  modifiers?: { note?: string; modifier_id: number; selection_index?: number; applied: boolean; operator?: string }[];
+  options?: { note?: string; option_set_id: number; option_id: number; selection_index: number }[];
 };
 
 export type AIPairing = {
@@ -1160,6 +1163,7 @@ export type AIPairing = {
 export type AIRememberedDish = { item_id: number; occasion: "general" | "group" | "pairing" | "light" | "discovery" | "dessert" };
 
 export type AIChatResponse = {
+  selection?: "together" | "choose_one";
   occasion?: AIRememberedDish["occasion"];
   message: string;
   suggested_items?: AISuggestedItem[];
@@ -1223,6 +1227,7 @@ export async function sendAIOrderChat(scope: AIOrderScope, turn: {
 
 /** Recheck a product and pairings against current availability, choices and prices. */
 export async function fetchAIOrderAdvice(scope: AIOrderScope, selection: {
+  verify_choice?: boolean;
   choice: AIChoice;
   cart: AIChoice[];
   needs?: AIAdviceNeeds;
