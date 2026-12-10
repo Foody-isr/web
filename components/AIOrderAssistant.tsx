@@ -8,6 +8,7 @@ import { AIOrderWelcome } from "@/components/AIOrderWelcome";
 import { CustomerSignIn } from "@/components/CustomerSignIn";
 import { readAssistantFavorites, updateAssistantFavorites } from "@/lib/assistant-favorites";
 import { assistantCartChoice } from "@/lib/assistant-cart";
+import { groupMealPairings } from "@/lib/assistant-proposal";
 import { recordAssistantOpened } from "@/lib/assistant-metrics";
 import { reportAssistantMetric } from "@/lib/sentry";
 import { cartItemQuantityLimit } from "@/lib/cart-availability";
@@ -42,7 +43,8 @@ type Props = {
 
 type ThreadMessage = AIChatMessage & { reply?: AIChatResponse; pairings?: Map<number, AIPairing[]>; kept?: Map<number,MealDraft> };
 
-function assistantMessage(reply: AIChatResponse): ThreadMessage {
+function assistantMessage(response: AIChatResponse): ThreadMessage {
+  const reply = groupMealPairings(response);
   const pairings = new Map<number, AIPairing[]>();
   for (const offer of reply.pairings ?? []) {
     const current = pairings.get(offer.source_id) ?? [];
@@ -54,7 +56,12 @@ function assistantMessage(reply: AIChatResponse): ThreadMessage {
 
 function conversationHistory(messages: ThreadMessage[]): AIChatMessage[] {
   return messages.slice(-24).map(({ role, content, reply }) => {
-    const cards = reply?.suggested_items?.map(item => `${item.quantity ?? 1}× ${item.name}`);
+    const cards = reply?.suggested_items?.flatMap(item => {
+      const companion = item.pairing_item_id && reply.pairings?.find(
+        offer => offer.source_id === item.id && offer.item?.id === item.pairing_item_id,
+      )?.item;
+      return [item, ...(companion ? [companion] : [])].map(dish => `${dish.choice?.quantity ?? dish.quantity ?? 1}× ${dish.name}`);
+    });
     return { role, content: cards?.length ? `${content}\n[${cards.join(", ")}]` : content };
   });
 }

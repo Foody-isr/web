@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "service": "foodyweb",
   "documentationRepository": "Foody-isr/landing",
-  "documentationRef": "65f496dacc20de9109e717445383b0d65f32814c",
+  "documentationRef": "66db69395a450dd21a09b18658f93215dd4c2b18",
   "documentationRevision": "3bd23f07bdd27d0b30115b86ab98dd79ec394b65bf5e27718be990b6f2ea07fe",
   "articles": {
     "getting-started/first-login": {
@@ -2844,7 +2844,7 @@
       ]
     },
     "components/AIOrderAssistant.tsx": {
-      "sha256": "726bd599c94f086413f6058d31a84fdbdcaf207b71f8deda6dad0961e079c911",
+      "sha256": "1882ffabe1fa2bce781288b9a3013661fa0c70c25b242786aa2fc11bbe1a10be",
       "features": [
         "guest-ordering",
         "guest-ordering-assistant"
@@ -4099,7 +4099,7 @@
       ]
     },
     "lib/assistant-proposal.ts": {
-      "sha256": "4579bfa71091c4e759ad753c0a4a78d93b7a5a99121f2d628c83d2553022a434",
+      "sha256": "890588a83ed5eef2a6971a3ca9489a1f38a0eb92e7e5418aea85d0deb8176794",
       "features": [
         "guest-ordering-assistant",
         "shared-runtime"
