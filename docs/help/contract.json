@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "service": "foodyweb",
   "documentationRepository": "Foody-isr/landing",
-  "documentationRef": "66db69395a450dd21a09b18658f93215dd4c2b18",
-  "documentationRevision": "3bd23f07bdd27d0b30115b86ab98dd79ec394b65bf5e27718be990b6f2ea07fe",
+  "documentationRef": "f49c4055daa654a1714c14d9f58734a5a24d569a",
+  "documentationRevision": "90eb8ad05a8f1da4c758d5663bc0cc22e08e6c0641e18aa1a704ffec2c09b07f",
   "articles": {
     "getting-started/first-login": {
       "feature": "account-access",
@@ -2368,15 +2368,15 @@
       "translations": {
         "en": {
           "path": "docs/help/internal/en/owner-assistant.md",
-          "sha256": "eaf3b7ff4c929cd85570b8d830df3f5c37bf095825405b3ed6d643db8561654d"
+          "sha256": "98e2c58dbb2e901a07f5a3863baa69a7e43ee80854667c86224172d32386a98c"
         },
         "fr": {
           "path": "docs/help/internal/fr/owner-assistant.md",
-          "sha256": "c2a03b715255dc67b195f69c5a495a1114d729c414f889cae3dcd98cd0d63601"
+          "sha256": "d1c7cb745ab34ab0519dc813c9d7c89e645cecdc29df2fbbf08a6126c53c4cbd"
         },
         "he": {
           "path": "docs/help/internal/he/owner-assistant.md",
-          "sha256": "ec084c401b122a25376b24c8717741be9614f16fd77d6774dd8d37280b670ce2"
+          "sha256": "f2d466895a5166668e6b9ef3b611bd21203d8ff671da20a0770306f7193b9f27"
         }
       }
     }
@@ -3304,7 +3304,7 @@
       ]
     },
     "components/OrderExperience.tsx": {
-      "sha256": "2ceaaf7359b972da4173987814eb06f663d01e4048fd87059d69527afdf62d13",
+      "sha256": "d1231bcf625f224f92701ec6d1eb55aaba582ed168b12558d4641551e413932a",
       "features": [
         "combos",
         "website-navigation",
