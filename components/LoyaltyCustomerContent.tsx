@@ -35,6 +35,7 @@ import { CustomerSignIn } from "./CustomerSignIn";
 import { LoyaltyWalletPanel, LoyaltyWalletNotice } from "./LoyaltyWalletPanel";
 import LoyaltyNotifications from "./LoyaltyNotifications";
 import { EarningActivities, EarningDescription } from "./LoyaltyEarningActivities";
+import { LoyaltyOrderHistory } from "./LoyaltyOrderHistory";
 import { LoyaltyRewardsPanel } from "./LoyaltyRewardsPanel";
 import { LanguageToggle } from "./LanguageToggle";
 
@@ -366,6 +367,10 @@ function MemberJourney({
         const latest = await own.refetch();
         if (!current()) return;
         if (latest.isSuccess && latest.data.membership === null) {
+          // Keep the previous submission in view until the new terms are ready.
+          // Otherwise a second form briefly accepts consent on the old revision.
+          await refreshProgram();
+          if (!current()) return;
           try {
             finish(saved);
           } catch {
@@ -373,7 +378,6 @@ function MemberJourney({
           }
           setReview((n) => n + 1);
           setNotice("loyaltyChanged");
-          await refreshProgram();
         } else setNotice("loyaltyUncertain");
       } else setNotice("loyaltyUncertain");
     } finally {
@@ -489,6 +493,7 @@ function MemberJourney({
           program={m.program_id}
         />
       )}
+      {m?.status === "active" && <LoyaltyOrderHistory restaurant={restaurant} account={account} member={m} />}
       {m?.status === 'active' && p.enabled && p.rules.earning && <EarningActivities key={m.id} account={account} restaurant={rid} program={p} member={m} onSaved={async result=>{client.setQueryData(privateQuery(rid,account),result);await client.invalidateQueries({queryKey:['loyalty-rewards',rid,account]});}}/>}
       {m?.status === "active" && <LoyaltyNotifications key={m.id} restaurant={rid} account={account} active={p.enabled}/>}
       {m?.status === "active" && p.enabled && <MobileInstallEntry restaurant={restaurant} placement="menu" />}
@@ -514,7 +519,7 @@ function JoinForm({
   return (
     <div className="space-y-4">
       {referrals && <label className="block text-sm">{t('earnReferralInput')}<input className="mt-1 block w-full rounded-md border bg-transparent p-2" dir="ltr" value={code} onChange={ev=>setCode(ev.target.value.trim())} aria-invalid={!validCode}/>{!validCode&&<span role="alert">{t('earnInvalidCode')}</span>}</label>}
-      <label className="flex items-start gap-3 leading-6">
+      <label id="loyalty-join" className="flex scroll-mt-8 items-start gap-3 leading-6">
         <input
           className="mt-1 h-5 w-5 shrink-0 accent-[var(--brand)]"
           type="checkbox"
@@ -589,6 +594,9 @@ function ProgramLayout({
             )}
           </p>
         )}
+        {action && usable && (
+          <a href="#loyalty-terms-title" className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4">{t("loyaltySeeTerms")}</a>
+        )}
         {m && (
           <section
             className="overflow-hidden rounded-2xl border border-[var(--divider)] bg-[var(--surface)]"
@@ -649,6 +657,7 @@ function ProgramLayout({
               <p className="text-sm leading-6 text-[var(--text-muted)]">
                 {t("loyaltyProgressHint")}
               </p>
+              {m.status === "active" && <CardNumber number={m.id} />}
               {refresh && (
                 <button className="commerce-secondary" onClick={refresh}>
                   {t("loyaltyRefresh")}
@@ -775,4 +784,22 @@ export function LoyaltyHistoryLink({ restaurant }: { restaurant: Restaurant }) {
       </Link>
     </div>
   );
+}
+
+
+/** Display the restaurant-specific member number, never a sign-in or pass token. */
+function CardNumber({number}:{number:string}) {
+  const {t}=useI18n();
+  const [feedback,setFeedback]=useState("");
+  return <details className="border-t border-[var(--divider)] pt-3 text-sm">
+    <summary className="cursor-pointer font-semibold">{t("loyaltyCardNumber")}</summary>
+    <div className="mt-3 flex flex-wrap items-center gap-2">
+      <code dir="ltr" className="select-all break-all">{number}</code>
+      <button type="button" className="min-h-10 underline underline-offset-4" onClick={async()=>{
+        try { await navigator.clipboard.writeText(number); setFeedback(t("loyaltyCardCopied")); }
+        catch {setFeedback(t("loyaltyCardManualCopy"))}
+      }}>{t("loyaltyCardCopy")}</button>
+    </div>
+    {feedback&&<span role="status">{feedback}</span>}
+  </details>;
 }

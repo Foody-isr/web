@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "service": "foodyweb",
   "documentationRepository": "Foody-isr/landing",
-  "documentationRef": "f49c4055daa654a1714c14d9f58734a5a24d569a",
-  "documentationRevision": "90eb8ad05a8f1da4c758d5663bc0cc22e08e6c0641e18aa1a704ffec2c09b07f",
+  "documentationRef": "470a4a76c21c73557d5a8aabe82168db63ad4b0a",
+  "documentationRevision": "8b74df07854c6d22a2f839e4a498a5e6d6b361266a34c0d2de9fb99c234a6e09",
   "articles": {
     "getting-started/first-login": {
       "feature": "account-access",
@@ -107,15 +107,15 @@
       "translations": {
         "en": {
           "path": "src/content/help/en/customers/managing-customers.mdx",
-          "sha256": "43ea7108d1faeb2956e94bf1e8c099df941f3defe8ba71b39a6d658a1fe4149d"
+          "sha256": "d3a4119e0d071a75c0081fd0add28b48df8ad723ba0c687941d08ee95ecc7a41"
         },
         "fr": {
           "path": "src/content/help/fr/customers/managing-customers.mdx",
-          "sha256": "333335390b4a39ed826053aba9e9627a8a1f145e8f7bc71c32518495b3a6573b"
+          "sha256": "a0368a581255b3cd449a65a89836b29d6f297cb1723e8e3eb409903d725b6010"
         },
         "he": {
           "path": "src/content/help/he/customers/managing-customers.mdx",
-          "sha256": "fb86fcd08391c35e757542198b518c3eeed41e29b0751c722c0b48266d6d56bf"
+          "sha256": "8c0831e06b3a7d17fe16af75f039fe8f1418e6e78fb634a43b3d1f46694f9198"
         }
       }
     },
@@ -1057,15 +1057,15 @@
       "translations": {
         "en": {
           "path": "src/content/help/en/website-qr/navigation-and-footer.mdx",
-          "sha256": "db8b8a8983fa5adfc56aed2d255ebf969b17c3797f66d08c87822548a0fdcab5"
+          "sha256": "1a3a9c3322678cb6d8fd8a472743e8122170db7985b438a36b52697e34c79e89"
         },
         "fr": {
           "path": "src/content/help/fr/website-qr/navigation-and-footer.mdx",
-          "sha256": "68568945f3c81df9e2f48e8c1512a54574fac36446f3b85e5ba47030f9314f91"
+          "sha256": "f666bc30bfd95b81abd74260f13af4e05a13e275b6d50dbbc225db4d89151aa2"
         },
         "he": {
           "path": "src/content/help/he/website-qr/navigation-and-footer.mdx",
-          "sha256": "ff10deab3213b57ac4290ee3a35e50f37cbbc54b229afeb74a5c180e9410069c"
+          "sha256": "18c87b0d4176ad419c1d72513896436e7409e5800fb50771415cbbef3b48495d"
         }
       }
     },
@@ -1741,15 +1741,15 @@
       "translations": {
         "en": {
           "path": "src/content/help/en/guest/online-ordering.mdx",
-          "sha256": "c18bd57ab08c59fb9978270c82d32fd7f47cd310caf7dc3dbf0c0c828b7c23d4"
+          "sha256": "32d9f4daa01f9b550e37089fbd42bbc5f70eca08b2a86ae2ed65f57f5875d158"
         },
         "fr": {
           "path": "src/content/help/fr/guest/online-ordering.mdx",
-          "sha256": "ae682c56c23066e88576b1991ca5d0d2d31f32f17cf16c8f54f2c0cb79005da6"
+          "sha256": "323461a625fe957db5fff2e21ce41f1ac92eb33157894ad006eb9e84fbac2384"
         },
         "he": {
           "path": "src/content/help/he/guest/online-ordering.mdx",
-          "sha256": "4799b75823d54e33d860f19e96087cd8faa3987d392bd6d6a7028907ecfa4da1"
+          "sha256": "33fb023840e38f1626ae03d8b9278b653772c3b5e1ccf26432d124cce673f3b9"
         }
       }
     },
@@ -1760,15 +1760,15 @@
       "translations": {
         "en": {
           "path": "src/content/help/en/guest/ordering-assistant.mdx",
-          "sha256": "c2d1a1b0c429d197b5fac599e554a21087e1480768eb547e397e09e7c6d20738"
+          "sha256": "2a4689198adc98fcbb54fd3a1ddcc591325da231c4551055b72902083647a883"
         },
         "fr": {
           "path": "src/content/help/fr/guest/ordering-assistant.mdx",
-          "sha256": "7c5e1697acc274ce11ca7e9f990400fc0d2fc7a972001f36ea9b6ea37b88a1ea"
+          "sha256": "804f39f7637104ca32636688a43090aaf54c7e591214a11923d7a6d4e402e45a"
         },
         "he": {
           "path": "src/content/help/he/guest/ordering-assistant.mdx",
-          "sha256": "f02937a8322cceca55120612a68a99548f0924451c64f418e225c9823e2ac204"
+          "sha256": "889d6e7835a22f99ea8195d7ab2803b3e206c4202f77cf1fb7abb5bd4619ffa5"
         }
       }
     },
@@ -1779,15 +1779,15 @@
       "translations": {
         "en": {
           "path": "src/content/help/en/guest/tracking-and-account.mdx",
-          "sha256": "295df3684df376823f8e460527aad2c07d02c3d48105736d44468502c3b932fc"
+          "sha256": "e163a6f91a2a6f264bc115c91f4a5d279e2d488af0fd6be1f8d3b4ac860cfb9e"
         },
         "fr": {
           "path": "src/content/help/fr/guest/tracking-and-account.mdx",
-          "sha256": "002736cf710415f392425aa417e3b2e76cd39a824d885adee9d092c641b2ecd3"
+          "sha256": "c38969f95aeb24a4b1ff8fe6e8688b056f83401b5fcf22cff3da4f3cc9df166e"
         },
         "he": {
           "path": "src/content/help/he/guest/tracking-and-account.mdx",
-          "sha256": "d87f708f7c3e88cc2e208991bf45899c5c7322c0a4cee16a0f7892c5fc177139"
+          "sha256": "9374188220c49a5f83307bd60b67debdc5f98fb9f85502a7c78aef464f964537"
         }
       }
     },
@@ -2273,15 +2273,15 @@
       "translations": {
         "en": {
           "path": "src/content/help/en/customers/loyalty-program.mdx",
-          "sha256": "6e1effe8d5a77ea05c39aad6d3fed2948291d324d8bdc10b7ba21ed91a4096f9"
+          "sha256": "f9e4ee7c032cc47b827ae20994ceab150f003887e7e1b8ea45c2a84a871a2786"
         },
         "fr": {
           "path": "src/content/help/fr/customers/loyalty-program.mdx",
-          "sha256": "82bfabd38f96a16227f20cf06cfd2c3afebd7976201589ee98584e5888d513e8"
+          "sha256": "265f37fcccd0405c9562b4b01a8e66096d399b0a97d60ba74e6576ca121f7b2e"
         },
         "he": {
           "path": "src/content/help/he/customers/loyalty-program.mdx",
-          "sha256": "cae47946dfb88c45b3dbf41c9b96aa1ac7613d44bc9db8d18346cc8e86c36149"
+          "sha256": "25092088458f9159bb4e157013d3fb06e556271faff2cb4473b13d3186ce883e"
         }
       }
     },
@@ -2368,15 +2368,15 @@
       "translations": {
         "en": {
           "path": "docs/help/internal/en/owner-assistant.md",
-          "sha256": "98e2c58dbb2e901a07f5a3863baa69a7e43ee80854667c86224172d32386a98c"
+          "sha256": "9e1b230597a3d8b4bfb6dd0926332d86e2ae0162885e6bfe6711c192b607724e"
         },
         "fr": {
           "path": "docs/help/internal/fr/owner-assistant.md",
-          "sha256": "d1c7cb745ab34ab0519dc813c9d7c89e645cecdc29df2fbbf08a6126c53c4cbd"
+          "sha256": "1b113c4c8d1748deafacf0c79974d336952022e44533b96fbc76977558e8e06e"
         },
         "he": {
           "path": "docs/help/internal/he/owner-assistant.md",
-          "sha256": "f2d466895a5166668e6b9ef3b611bd21203d8ff671da20a0770306f7193b9f27"
+          "sha256": "5882900153fe9ad33208da3a270becc7d0a59219bc515ecf6650c64bc0a767e1"
         }
       }
     }
@@ -2413,9 +2413,10 @@
       ]
     },
     "app/api/customer-api/[...path]/route.ts": {
-      "sha256": "43f5a0cb54921cc184530343d72944c86f23fb4334fc94ebef778c3bfc33fc02",
+      "sha256": "4155373b039159f268f14da1d5fdd6671bf4f3625bebca828028633381db8186",
       "features": [
-        "platform-api"
+        "platform-api",
+        "customers-loyalty-program"
       ]
     },
     "app/api/customer-auth/[...path]/route.ts": {
@@ -2532,12 +2533,13 @@
       ]
     },
     "app/order/checkout/CheckoutFlow.tsx": {
-      "sha256": "eb73a22753c85c55abb1d3f73cfa5a2bb49aa8de9c6f4301785fc4164f2f2538",
+      "sha256": "e7511837bd6d0e9acae18cc4ac4a1ab15be9f9403d99d87d9d7ca6ff621e25bf",
       "features": [
         "guest-ordering",
         "orders-internal-sumit-checkout",
         "stancer-cash-guarantee",
-        "orders-events"
+        "orders-events",
+        "customers-loyalty-program"
       ]
     },
     "app/order/checkout/CheckoutHeader.tsx": {
@@ -2986,6 +2988,13 @@
         "guest-ordering"
       ]
     },
+    "components/CheckoutLoyaltyEarning.tsx": {
+      "sha256": "4bebf5752258c7d2f40548b75b4470e3774fccc6e5b9f88697a1454281a6a46f",
+      "features": [
+        "guest-ordering",
+        "customers-loyalty-program"
+      ]
+    },
     "components/CheckoutPaymentCard.tsx": {
       "sha256": "e3f5904772e681f71e9be73b8ee45f7bb127deecebece146b00518a4a4869e70",
       "features": [
@@ -3061,7 +3070,7 @@
       ]
     },
     "components/ConfirmationPageClient.tsx": {
-      "sha256": "881cf3a95faf03353e27cf1c4f8fa5d23092b20482416402d21c6ec3b8ddc339",
+      "sha256": "f93fa3fba2fa88dabcf3d6e1138bc156c81f04f338bbf2c4a23b11c76a7fde77",
       "features": [
         "guest-ordering",
         "guest-account-tracking",
@@ -3221,7 +3230,7 @@
       ]
     },
     "components/LoyaltyCustomerContent.tsx": {
-      "sha256": "04a6eefef42e2fe27f4aa30c18f6d4707e7d1a925687719369a6d0f41f3b187b",
+      "sha256": "73bb2d1849657a8a1e3adce25af03069fc8b3123813739dae1635e1a3809d575",
       "features": [
         "website-navigation",
         "customers-loyalty-program",
@@ -3236,6 +3245,12 @@
     },
     "components/LoyaltyNotifications.tsx": {
       "sha256": "f9861b46d414d6b4e62200bbfb11b8af10b650d6df8d33f8341a595930c1bee5",
+      "features": [
+        "customers-loyalty-program"
+      ]
+    },
+    "components/LoyaltyOrderHistory.tsx": {
+      "sha256": "c71f1d1fe024bc9cc854b30afc6d5b806ed84974d7dd4b7bafaba1b2a9fc8621",
       "features": [
         "customers-loyalty-program"
       ]
@@ -3956,14 +3971,15 @@
       ]
     },
     "components/website-v3/SiteHeader.tsx": {
-      "sha256": "e50153949d9d1b75c7cd0941f6cd3172dc1c56f15d3369a14bad29a58267e35e",
+      "sha256": "aa42dd8bf676de62414c3f57dfb37c86b529f2db315bb31e0add6b997a26257a",
       "features": [
         "website-qr-customize-your-site",
         "website-design",
         "website-navigation",
         "website-sections",
         "website-order-design",
-        "website-journey"
+        "website-journey",
+        "customers-loyalty-program"
       ]
     },
     "components/website-v3/WebsiteFulfillmentDialog.tsx": {
@@ -4278,7 +4294,7 @@
       ]
     },
     "lib/customer-api-proxy.ts": {
-      "sha256": "f0cbb16350171e126756ff872f8cdf57ada59800a34fff00ff76ebb21a902414",
+      "sha256": "6325d8ee8daeb63a461d7c4ff71f608c8a3163e687c225b47b68b4656f509a9f",
       "features": [
         "guest-ordering",
         "guest-account-tracking",
@@ -4361,7 +4377,7 @@
       ]
     },
     "lib/i18n.tsx": {
-      "sha256": "4c21279254ea27814fb29ef1897fff5a7ebd32e5dd8aa7e2657003ed68301071",
+      "sha256": "8eaa3e29aeffe73613ba91cbe3c4997d9e9ca4903600420dce83c5c06924e894",
       "features": [
         "menu-variants-and-sizes",
         "payments-how-payments-work",
@@ -4409,7 +4425,7 @@
       ]
     },
     "lib/loyalty.ts": {
-      "sha256": "e15597f46d524f10bbb062d1d4630a0947ff35df0a400afe5baa67e15902168a",
+      "sha256": "83d9276d70bf403624d211035251db8b09c9f38c43310a70222d73ad75940903",
       "features": [
         "shared-runtime",
         "customers-loyalty-program"
@@ -4494,7 +4510,7 @@
     "lib/order-assistant-stream.ts": {
       "sha256": "fc03cf3175f628326e9bceab157985d56aad34390440f4ca2667a2d5210d6a1f",
       "features": [
-        "guest-ordering-assistant"
+        "shared-runtime"
       ]
     },
     "lib/order-lifecycle-v2-presentation.ts": {
@@ -5076,7 +5092,7 @@
       ]
     },
     "services/api.ts": {
-      "sha256": "719a7e2f3b3620bf285e829f8a0edd4d87ad0d1a5f27034a23f0311f425f6ed7",
+      "sha256": "c8bfb25a62a500fb120beb023152a8a45ed203d47b0861fa1fb0a225f0553472",
       "features": [
         "combos",
         "guest-ordering",
@@ -5171,7 +5187,8 @@
       "source": "app/api/customer-api/[...path]/route.ts",
       "line": 1,
       "features": [
-        "platform-api"
+        "platform-api",
+        "customers-loyalty-program"
       ],
       "route": "/api/customer-api/[...path]"
     },
@@ -5312,7 +5329,8 @@
         "guest-ordering",
         "orders-internal-sumit-checkout",
         "stancer-cash-guarantee",
-        "orders-events"
+        "orders-events",
+        "customers-loyalty-program"
       ],
       "labels": [
         "addMoreItems",
@@ -6528,6 +6546,30 @@
       "actions": []
     },
     {
+      "id": "foodyweb:components/CheckoutLoyaltyEarning.tsx:ui-controls:1",
+      "kind": "ui-controls",
+      "source": "components/CheckoutLoyaltyEarning.tsx",
+      "line": 1,
+      "features": [
+        "guest-ordering",
+        "customers-loyalty-program"
+      ],
+      "labels": [
+        "loyaltyCheckoutCalculated",
+        "loyaltyCheckoutInvite",
+        "loyaltyCheckoutJoin",
+        "loyaltyCheckoutJoinError",
+        "loyaltyEarningEstimate",
+        "loyaltyMarketing",
+        "loyaltySessionChanged",
+        "loyaltyTerms"
+      ],
+      "actions": [
+        "accepted",
+        "published"
+      ]
+    },
+    {
       "id": "foodyweb:components/CheckoutPaymentCard.tsx:ui-controls:1",
       "kind": "ui-controls",
       "source": "components/CheckoutPaymentCard.tsx",
@@ -7225,6 +7267,10 @@
         "loading",
         "loyaltyAccept",
         "loyaltyBack",
+        "loyaltyCardCopied",
+        "loyaltyCardCopy",
+        "loyaltyCardManualCopy",
+        "loyaltyCardNumber",
         "loyaltyCardTitle",
         "loyaltyCheckingSession",
         "loyaltyDebt",
@@ -7242,6 +7288,7 @@
         "loyaltyReadError",
         "loyaltyRefresh",
         "loyaltyRewardAt",
+        "loyaltySeeTerms",
         "loyaltySessionChanged",
         "loyaltySignInHint",
         "loyaltyStorage",
@@ -7314,6 +7361,31 @@
       "actions": [
         "load"
       ]
+    },
+    {
+      "id": "foodyweb:components/LoyaltyOrderHistory.tsx:ui-controls:1",
+      "kind": "ui-controls",
+      "source": "components/LoyaltyOrderHistory.tsx",
+      "line": 1,
+      "features": [
+        "customers-loyalty-program"
+      ],
+      "labels": [
+        "loading",
+        "loyaltyChange",
+        "loyaltyChangeBalance",
+        "loyaltyChanges",
+        "loyaltyEarlierOrders",
+        "loyaltyOrderEarned",
+        "loyaltyOrderEmpty",
+        "loyaltyOrderHistory",
+        "loyaltyOrderHistoryHint",
+        "loyaltyOrderNumber",
+        "loyaltyOrderPending",
+        "loyaltyReadError",
+        "loyaltyRefresh"
+      ],
+      "actions": []
     },
     {
       "id": "foodyweb:components/LoyaltyPaymentResume.tsx:ui-controls:1",
@@ -8575,10 +8647,12 @@
         "website-navigation",
         "website-sections",
         "website-order-design",
-        "website-journey"
+        "website-journey",
+        "customers-loyalty-program"
       ],
       "labels": [
         "loyaltyCardTitle",
+        "loyaltyMyCard",
         "more",
         "navPrimary",
         "opensAt",

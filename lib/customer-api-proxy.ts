@@ -65,7 +65,7 @@ export function resolveCustomerAPIPath(
   )
     return path;
   if (
-    (["loyalty/program", "me/loyalty-rewards"].includes(path) &&
+    (["loyalty/program", "me/loyalty-rewards", "me/loyalty-orders"].includes(path) &&
       method.toUpperCase() === "GET") ||
     (path === "me/loyalty-activity" && method.toUpperCase() === "POST") ||
     (["me/loyalty-membership","me/loyalty-notifications"].includes(path) &&

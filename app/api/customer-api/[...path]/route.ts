@@ -56,7 +56,7 @@ async function proxy(
   const streamAssistant = path === "ai/order-chat" && request.headers.get("accept") === assistantEventMediaType;
   if (streamAssistant) headers.set("Accept", assistantEventMediaType);
   headers.set("X-Foody-Checkout-Domain", checkoutRequestHostname(request));
-  if(path==="me/checkout-profile" && request.headers.has("x-foody-loyalty-account")) {
+  if((path==="me/checkout-profile" || path==="orders") && request.headers.has("x-foody-loyalty-account")) {
     const expected=loyaltyExpectedAccount(request.headers.get("x-foody-loyalty-account"));
     if(expected===null) return NextResponse.json({error:"loyalty_invalid"},{status:400,headers:{"Cache-Control":"no-store"}});
     if(!headers.has("Authorization")) return NextResponse.json({error:"loyalty_sign_in_required"},{status:401,headers:{"Cache-Control":"no-store"}});
