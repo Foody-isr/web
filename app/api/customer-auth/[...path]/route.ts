@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
+import { customerEmailRoute } from "@/lib/storefront-email";
 import { GOOGLE_CLIENT_ID } from "@/lib/constants";
 import { orderingTestProxyHeaders } from "@/lib/server/ordering-test-proxy";
 import { randomBytes } from "node:crypto";
@@ -125,7 +126,9 @@ export async function POST(
     if (result instanceof Response) return result;
     body = JSON.stringify({ id_token: result });
   }
-  const url = await customerAPIURL(route.backend);
+  const target = customerEmailRoute(route.backend, request.headers);
+  if (!target) return NextResponse.json({ error: "invalid restaurant" }, { status: 400 });
+  const url = await customerAPIURL(target);
   const headers = await backendHeaders(request, {
     authenticated: path === "google" || path === "google/code" || path === "apple" || path === "email/code/verify",
   });

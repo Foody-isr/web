@@ -1,0 +1,113 @@
+{
+  "files": [
+    {
+      "path": "app/order/checkout/CheckoutFlow.tsx",
+      "baseSha256": "e7511837bd6d0e9acae18cc4ac4a1ab15be9f9403d99d87d9d7ca6ff621e25bf",
+      "sha256": "6ee37ee4c49be91959c871ba8f006e1305d8a01a0837c500066af4459fcede16",
+      "disposition": "no-user-impact",
+      "features": [
+        "guest-ordering",
+        "orders-internal-sumit-checkout",
+        "stancer-cash-guarantee",
+        "orders-events",
+        "customers-loyalty-program"
+      ],
+      "reason": "Only the existing sign-in dialog receives the displayed restaurant identifier for the account email flow. No checkout amount, payment selection, loyalty credit, guarantee or ordering action changes."
+    },
+    {
+      "path": "components/AIOrderAssistant.tsx",
+      "baseSha256": "1882ffabe1fa2bce781288b9a3013661fa0c70c25b242786aa2fc11bbe1a10be",
+      "sha256": "5ecb62f61cea265a26ffb35b26b716dd9255b68a0628e9cda6c2483cfbe6e68a",
+      "disposition": "no-user-impact",
+      "features": [
+        "guest-ordering",
+        "guest-ordering-assistant"
+      ],
+      "reason": "Supplies the current store to the normal sign-in form only. Assistant ordering, suggestions, reorder confirmation and conversation handling are unaffected."
+    },
+    {
+      "path": "components/ConfirmationPageClient.tsx",
+      "baseSha256": "f93fa3fba2fa88dabcf3d6e1138bc156c81f04f338bbf2c4a23b11c76a7fde77",
+      "sha256": "348af509c4c135ca8cd8f67d9becc3a08f74c15cbb9a74a8f09feb6d95e97f81",
+      "disposition": "no-user-impact",
+      "features": [
+        "guest-ordering",
+        "orders-events",
+        "customers-loyalty-program"
+      ],
+      "reason": "Supplies the displayed restaurant to the existing account component. The separate email ownership proof, payment confirmation, receipt, loyalty credit and tracking logic are unchanged."
+    },
+    {
+      "path": "components/CustomerSignIn.tsx",
+      "baseSha256": "e7f858db03b28783d7afe48573562b1ef3f8837c958dc4b774e95a56421d359d",
+      "sha256": "438a5f8c976b130f236a37c40fad2f4efd284e8ed399dda7e9cbd16d0330796a",
+      "disposition": "no-user-impact",
+      "features": [
+        "customers-loyalty-program"
+      ],
+      "reason": "The new store registration and password recovery forms are documented in the customer account guide. A password reset does not enroll a member or change loyalty benefits, terms or balances."
+    },
+    {
+      "path": "components/LoyaltyCustomerContent.tsx",
+      "baseSha256": "73bb2d1849657a8a1e3adce25af03069fc8b3123813739dae1635e1a3809d575",
+      "sha256": "10ac2973e01bac56991216e47807ad396e06f5aac8193ea605cf80e0a6d14ddd",
+      "disposition": "no-user-impact",
+      "features": [
+        "website-navigation",
+        "customers-loyalty-program"
+      ],
+      "reason": "Passes the current restaurant to the customer sign-in form. Existing loyalty enrollment, card display, wallet installation and membership consent remain unchanged."
+    },
+    {
+      "path": "components/website-v3/WebsiteFulfillmentDialog.tsx",
+      "baseSha256": "9b867c8dbda5d138c1364f9c77c53c0b8682b3d7f4371a763ff374ff0e0aa318",
+      "sha256": "2e547b514df4156407c32817484a3827df536123173fc09069f9547e6ce7b5c2",
+      "disposition": "no-user-impact",
+      "features": [
+        "website-qr-customize-your-site",
+        "website-design",
+        "website-navigation",
+        "website-sections",
+        "website-order-design",
+        "website-journey"
+      ],
+      "reason": "The sign-in component receives the displayed restaurant identifier. Website publication, native checkout selections, pickup branches and guest ordering still work through the existing controls."
+    },
+    {
+      "path": "lib/i18n.tsx",
+      "baseSha256": "8eaa3e29aeffe73613ba91cbe3c4997d9e9ca4903600420dce83c5c06924e894",
+      "sha256": "a9bb5c9e3156c5bd287a3513e333b65cc434afce441e0a84b5a7fb04febe1a89",
+      "disposition": "no-user-impact",
+      "features": [
+        "menu-variants-and-sizes",
+        "payments-how-payments-work",
+        "website-sections",
+        "guest-ordering",
+        "guest-catering",
+        "menu-product-photos",
+        "orders-internal-sumit-checkout",
+        "stancer-cash-guarantee",
+        "customers-loyalty-program"
+      ],
+      "reason": "New text appears only during restaurant customer recovery, documented in the account guide. Existing strings for the menu, checkout, order history, commerce and loyalty remain unchanged."
+    },
+    {
+      "path": "services/api.ts",
+      "baseSha256": "c8bfb25a62a500fb120beb023152a8a45ed203d47b0861fa1fb0a225f0553472",
+      "sha256": "b5eeb514ed2fb836038e6a6274c2a86d853b1c6e89d24731e5141ffab256771e",
+      "disposition": "no-user-impact",
+      "features": [
+        "combos",
+        "guest-ordering",
+        "guest-ordering-assistant",
+        "guest-catering",
+        "menu-product-photos",
+        "orders-internal-sumit-checkout",
+        "stancer-cash-guarantee",
+        "orders-events",
+        "customers-loyalty-program"
+      ],
+      "reason": "Only registration and password recovery requests now carry the active store and language. No data, headers or actions for ordering, catalogue, payments or loyalty were changed."
+    }
+  ]
+}

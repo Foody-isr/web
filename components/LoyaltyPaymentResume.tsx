@@ -31,7 +31,7 @@ export function LoyaltyPaymentResume({
     return (
       <section data-loyalty-payment-resume className="space-y-4 py-6">
         <p>{t("loyaltySignInHint")}</p>
-        <CustomerSignIn variant="entry" />
+        <CustomerSignIn restaurantId={restaurant} variant="entry" />
       </section>
     );
   return (

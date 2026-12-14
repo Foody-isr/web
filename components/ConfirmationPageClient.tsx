@@ -270,7 +270,7 @@ export function ConfirmationPageClient({
           <OrderDeliveryPromise order={liveOrder} restaurantId={restaurantId} receiptToken={receiptToken} preview={preview} />
           {!preview && (order.paymentStatus === "paid" || order.paymentStatus === "authorized") && account?.email_verified === false && <section data-checkout-email-verification className="mb-6 space-y-3 border-y border-[var(--divider)] py-5 text-sm leading-relaxed">
             <p className="text-[var(--text-muted)]">{t("checkoutEmailVerifyLater")}</p>
-            <CustomerSignIn variant="verify" initialEmail={account.email} initialName={account.name} />
+            <CustomerSignIn restaurantId={restaurantId} variant="verify" initialEmail={account.email} initialName={account.name} />
           </section>}
           <ConfirmationDeliveryCard
             delivery={order.delivery}

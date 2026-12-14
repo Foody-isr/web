@@ -1,5 +1,17 @@
 # Foody Web (QR Ordering)
 
+## Restaurant customer email and recovery
+
+Deploy API migration 387 and the matching server before this Web version.
+The active restaurant ID and language follow the customer through email
+registration, resend, verification, forgotten password and code redemption.
+The authentication gateway selects a restaurant route only for those actions.
+Global history keeps the shared sign-in routes. The API checks the account's
+association to the restaurant without disclosing whether a customer exists.
+Authentication codes remain single-use and are delivered directly by Foody.
+The same customer password applies across stores. Resetting it closes old
+sessions. Creating a checkout account still sends no code automatically.
+
 ## Returning customer ordering
 
 Checkout initializes the phone calling code from the restaurant country (ISO code), independently of the interface language or currency. Explicit country choices survive restaurant refreshes; saved or verified contacts restore their own calling code. Countries and numbering plans come from the pinned libphonenumber metadata.
