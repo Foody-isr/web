@@ -303,7 +303,7 @@ export function SiteHeader({
       )}
     </Link>
   );
-  const loyaltyHref = usePublishedLoyaltyHref(restaurant, header.navigation.enabled);
+  const loyaltyHref = usePublishedLoyaltyHref(restaurant, !preview);
   const loyaltyLink: HeaderLink | undefined = loyaltyHref
     ? { id: "foody-loyalty-card", label: t("loyaltyCardTitle"), target: { kind: "url", value: loyaltyHref } }
     : undefined;
@@ -561,6 +561,11 @@ export function SiteHeader({
           {header.restaurant.show_name && <h1 data-restaurant-identity>{header.logo.text || restaurant.name}</h1>}
         </div>}
         </div>
+        {!header.navigation.enabled && loyaltyHref && (
+          <Link href={loyaltyHref} data-loyalty-entry className="flex min-h-11 items-center justify-center gap-2 bg-[var(--surface)] px-4 text-sm font-semibold text-[var(--text)] underline underline-offset-4">
+            {t("loyaltyMyCard")}
+          </Link>
+        )}
         {!detachService && headerService}
       </header>
       {detachService && (

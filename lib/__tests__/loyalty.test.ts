@@ -9,6 +9,9 @@ import {
   checkedLoyaltyProgram,
   clearLoyaltyEnrollment,
   loyaltyExpectedAccount,
+  checkedOrderCredits,
+  loyaltyCustomerQuery,
+  estimateOrderCredit,
   loyaltyOwnerMatches,
   loyaltyRestaurantQuery,
   readLoyaltyEnrollment,
@@ -245,4 +248,46 @@ test("restaurant messages require a separate exact consent request", () => {
   for (const invalid of [{...data,member_id:1},{enabled:false,endpoint:data.endpoint},{...data,enabled:"yes"},{...data,auth:"wrong"},{}]) {
     assert.throws(() => checkedLoyaltyPush(invalid));
   }
+});
+
+test("credits are private, read only and scoped to a restaurant and a single page or order", () => {
+  const path = "me/loyalty-orders";
+  assert.equal(resolveCustomerAPIPath("GET", path.split("/")), path);
+  assert.equal(resolveCustomerAPIPath("POST", path.split("/")), null);
+  const query = (raw:string) => loyaltyCustomerQuery(path, new URLSearchParams(raw));
+  for (const filter of ["", "&order_id=87", "&before=90"]) {
+    assert.equal(query("restaurant_id=10"+filter)?.toString(),"restaurant_id=10"+filter);
+  }
+  for (const invalid of ["order_id=0","order_id=1&before=3","before=-1","before=3&before=3","account_id=4","before=4294967296","cursor=abc"]) {
+    assert.equal(query("restaurant_id=10&"+invalid),null);
+  }
+  const row = {order_id:87, paid_at:"2026-12-06T09:00:00Z", units:0};
+  const page = {orders:[row], pending:false, unit:"points"};
+  assert.equal(checkedOrderCredits(page,87).orders[0].units,0);
+  assert.throws(()=>checkedOrderCredits(page,89));
+  assert.throws(()=>checkedOrderCredits(page,undefined,87));
+  assert.throws(()=>checkedOrderCredits({...page,pending:true},87));
+  assert.throws(()=>checkedOrderCredits({...page,next_before:87}));
+  assert.throws(()=>checkedOrderCredits({...page,orders:[row,row]}));
+});
+
+test("online estimates use net products, the configured minimum and whole spend steps", () => {
+  const visits=checkedLoyaltyProgram(program).rules;
+  assert.equal(estimateOrderCredit(visits,100),1);
+  const points={...visits,mode:"points" as const,spend_step_minor:1000,units_per_step:2,minimum_purchase_minor:2000};
+  assert.equal(estimateOrderCredit(points,1999),0);
+  assert.equal(estimateOrderCredit(points,2999),4);
+  assert.equal(estimateOrderCredit({...points,earning:{double_days:2}},2999),undefined);
+  assert.equal(estimateOrderCredit({...points,earning:{products:[{item_id:19,units:8}]}},2999),undefined);
+  assert.equal(estimateOrderCredit({...points,earning:{purchase_bonus:{spend_minor:0,units:1}}},3000),7);
+});
+
+test("manual credits must omit internal reasons and staff identity",()=>{
+  const change={order_id:79,created_at:"2026-12-10T09:00:00Z",delta:100,balance:0};
+  const page={orders:[],unit:"points",pending:false,adjustments:[change]};
+  assert.equal(checkedOrderCredits(page).adjustments?.[0].balance,0);
+  for(const invalid of [{reason:"private"},{actor:"staff"},{delta:0},{order_id:-1}]) {
+    assert.throws(()=>checkedOrderCredits({...page,adjustments:[{...change,...invalid}]}));
+  }
+  assert.throws(()=>checkedOrderCredits(page,79));
 });

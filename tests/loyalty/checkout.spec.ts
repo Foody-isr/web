@@ -68,6 +68,7 @@ test.beforeEach(async ({ page, context, request }) => {
 test("customer checkout remains independently disabled", async ({ page }) => {
   test.skip(!checkoutOff);
   await page.goto("/order/checkout?restaurantId=9001&orderType=pickup");
+  await expect(page.locator("[data-loyalty-estimate]")).toContainText("1 visite");
   await expect(page.locator("[data-loyalty-checkout]")).toHaveCount(0);
   expect(
     (
@@ -296,4 +297,64 @@ test.describe("customer reward order pilot", () => {
     expect(response.status()).toBe(409);
     expect((await state(page)).profileWrites).toBe(0);
   });
+});
+
+for (const accepted of [false,true]) test("ordinary online checkout respects explicit loyalty consent "+accepted, async ({page,request})=>{
+  await request.post(fixture+"/__control",{data:{reset:true}});
+  await page.goto("/order/checkout?restaurantId=9001&orderType=pickup");
+  const join=page.locator("[data-loyalty-earning]").getByRole("checkbox");
+  await expect(join).toBeVisible();
+  await expect(join).not.toBeChecked();
+  if(accepted){
+    await join.check();
+    await expect(page.locator("[data-loyalty-estimate]")).toContainText("1 visite");
+  }
+  expect((await state(page)).enrollments).toHaveLength(0);
+  await pay(page).click();
+  await expect(page).toHaveURL(/order\/confirmation\/99/);
+  const result=await state(page);
+  expect(result.enrollments).toHaveLength(accepted?1:0);
+  expect(result.checkouts.regular).toMatchObject({account:71001,joined:accepted});
+  if(accepted) {
+    await page.unroute("**/order/confirmation/*?**");
+    await page.goto("/order/confirmation/99?restaurantId=9001&t=synthetic-ordinary-receipt");
+    await expect(page.locator("[data-loyalty-credit]")).toContainText("1 visite");
+    await page.goto("/r/9001/account/loyalty");
+    await expect(page.locator("[data-loyalty-history] li")).toContainText("+1 visite");
+  }
+});
+
+test("new conditions require a new choice before sending the ordinary order",async ({page,request})=>{
+  await request.post(fixture+"/__control",{data:{reset:true,stale:true}});
+  await page.goto("/order/checkout?restaurantId=9001&orderType=pickup");
+  const join=page.locator("[data-loyalty-earning]").getByRole("checkbox");
+  await join.check();
+  await pay(page).click();
+  await expect(page.getByText(/Adhésion non confirmée/)).toBeVisible();
+  await expect(join).not.toBeChecked();
+  expect((await state(page)).checkouts.regular).toBeUndefined();
+});
+
+test("checkout creates an account before joining and attaching the first order", async ({page,context,request})=>{
+  await context.clearCookies();
+  await request.post(fixture+"/__control",{data:{reset:true}});
+  await page.goto("/order/checkout?restaurantId=9001&orderType=pickup");
+  const form=page.locator("[data-checkout-account]");
+  await expect(form).toBeVisible();
+  await expect(page.locator("[data-loyalty-earning]")).toHaveCount(0);
+  await page.locator('#checkout-details input[type="text"]').first().fill("Demo Buyer");
+  await page.locator('input[type="tel"]').fill("500000000");
+  await form.getByRole("button",{name:"Continuer avec l’e-mail"}).click();
+  await form.locator('input[type="email"]').fill("demo@example.invalid");
+  await form.locator('input[type="password"]').fill("synthetic-checkout-password");
+  const join=page.locator("[data-loyalty-earning]").getByRole("checkbox");
+  await expect(join).not.toBeChecked();
+  await join.check();
+  await expect(page.locator("[data-loyalty-estimate]")).toContainText("1 visite");
+  expect((await state(page)).enrollments).toHaveLength(0);
+  await pay(page).click();
+  await expect(page).toHaveURL(/order\/confirmation\/99/);
+  const result=await state(page);
+  expect(result.enrollments).toHaveLength(1);
+  expect(result.checkouts.regular).toMatchObject({account:71001,joined:true});
 });

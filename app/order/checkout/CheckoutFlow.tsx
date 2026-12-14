@@ -1,5 +1,6 @@
 "use client";
 
+import { useCheckoutEarning } from "@/components/CheckoutLoyaltyEarning";
 import { useLoyaltyCheckout } from "@/components/LoyaltyCheckout";
 import { usePreparedCheckout } from "@/lib/usePreparedCheckout";
 import { EventCheckoutFields } from "@/components/EventCheckoutFields";
@@ -536,6 +537,15 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
     compatible:!preparedMode&&!previewMode&&orderType!=="dine_in"&&!tableId&&!sessionId&&!hasByWeightLines&&!displayLines.some(line=>!!line.comboId)&&paymentChoice==="card"&&selectedPaymentMethodId===null&&!saveCard,
     currency,lines:displayLines,fee:appliedDeliveryFee,onRecovered:recoverLoyaltyOrder});
   const grandTotal=grandTotalBeforeLoyalty-loyalty.discountMinor/100;
+  const earning = useCheckoutEarning({
+    restaurant: Number(restaurant?.id ?? restaurantId),
+    enabled: hydrated && !needsServiceChoice && !preparedMode && !previewMode && !reviewCart &&
+      !tableId && !sessionId && orderType !== "dine_in" && cartMatchesRestaurant && !searchParams.has("preview"),
+    account: customerSessionStatus === "authenticated" ? guestAccount?.id : undefined,
+    registering: customerSessionStatus === "anonymous" && emailEnrollment,
+    email: customerEmail, currency,
+    productsMinor: hasByWeightLines ? undefined : Math.max(0, Math.round(displayTotal * 100) - loyalty.discountMinor),
+  });
   function recoverLoyaltyOrder(data:import("@/lib/types").OrderResponse,requestId?:string) {
     rememberOrderPage(restaurantId,String(data.orderId),pageSlug);setOrderPlaced(true);
     const query=new URLSearchParams({restaurantId});if(requestId)query.set("loyaltyRequestId",requestId);if(data.receiptToken)query.set("t",data.receiptToken);if(pageSlug)query.set("pageSlug",pageSlug);
@@ -1085,6 +1095,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
         }
       }
 
+      const expectedAccount = await earning.enroll(enrolledAccountId);
       const { guestId, guestName } = useTableSession.getState();
       // Payment timing is owned by the restaurant per fulfillment mode. A
       // verified trusted customer's explicit cash choice is the one exception:
@@ -1183,7 +1194,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
           if (!cardCaptureRef.current) throw new Error(t("paymentServiceUnavailable"));
           encrypted = await cardCaptureRef.current.prepare();
         }
-        const data = await createOrder(loyaltyPrepared.payload,loyaltyPrepared.options);
+        const data = await createOrder(loyaltyPrepared.payload,loyaltyPrepared.options,expectedAccount);
         let cardSaveFailed = false;
         if (wallet) {
           if (data.paymentWallet !== wallet.wallet || !data.receiptToken) throw new Error(t("walletUnavailable"));
@@ -1205,7 +1216,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
             // payment status and only offers a retry when the server permits it.
           }
         }
-        return { ...data,cardSaveFailed,loyaltyOperationId:loyaltyPrepared.operationId,loyaltyAccount:loyaltyPrepared.options?.account };
+        return { ...data,cardSaveFailed,loyaltyOperationId:loyaltyPrepared.operationId,loyaltyAccount:loyaltyPrepared.options?.account ?? expectedAccount };
       } catch (error) {
         loyalty.failed(loyaltyPrepared?.operationId);
         if(error instanceof ApiError&&(error.status===401||error.message==="loyalty_session_changed"))void useGuestAccount.getState().hydrateSession();
@@ -2459,6 +2470,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
                 )}
                 {walletError && <p role="alert" className="text-sm text-[var(--error)]">{walletError}</p>}
                 {accountEnrollment}
+                {earning.section(submitting)}
 
                 {/* Cash is a trusted-customer exception to ordinary payment timing.
                     Phone proof is required only when the published OTP policy says so. */}
