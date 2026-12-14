@@ -388,7 +388,7 @@ export function AIOrderAssistant({
           {signIn && (
             <div className="mb-4 rounded-xl bg-white p-4 text-slate-900">
               <p className="mb-3 text-sm">{t("aiSignInToReorder")}</p>
-              <CustomerSignIn onSignedIn={() => void reorder()} />
+              <CustomerSignIn restaurantId={restaurantId} onSignedIn={() => void reorder()} />
             </div>
           )}
           <div className="mx-auto w-full max-w-[45rem] space-y-5" role="log" aria-live="polite" aria-relevant="additions">

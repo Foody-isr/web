@@ -364,14 +364,14 @@ export function WebsiteFulfillmentDialog({
         </div>}
         {!direct && offerSignIn && accountAccess && customerStatus === "anonymous" && guestContinued && <button type="button" className="website-entry-back" disabled={busy} aria-label={t("entryBackToChoice")} onClick={() => { generation.current++; setGuestContinued(false); }}>{t("entryBack")}</button>}
         {showOptionalSignIn && <div className="website-entry-back website-entry-sign-in-link" inert={!preview && customerStatus === "loading" || undefined}>
-          {preview ? <button type="button" className="customer-entry-optional-sign-in" disabled>{t("accountSignIn")}</button> : <CustomerSignIn variant="link" />}
+          {preview ? <button type="button" className="customer-entry-optional-sign-in" disabled>{t("accountSignIn")}</button> : <CustomerSignIn restaurantId={restaurant.id} variant="link" />}
         </div>}
         <div className="website-fulfillment-body" data-service={type}>
           {showAccountChoice ? <section className="website-entry-choice">
             <div className="website-entry-login">
               <div className="website-entry-login-action" inert={!preview && customerStatus === "loading" || undefined}>
                 {preview ? <button type="button" className="customer-entry-sign-in" disabled aria-describedby={accountBenefitId}>{t("entryAccountAction")}</button>
-                  : <CustomerSignIn variant="entry" descriptionId={accountBenefitId} />}
+                  : <CustomerSignIn restaurantId={restaurant.id} variant="entry" descriptionId={accountBenefitId} />}
               </div>
               <p id={accountBenefitId}>{t(type === "delivery" ? "entryChoiceDeliveryBenefit" : "entryChoicePickupBenefit")}</p>
             </div>

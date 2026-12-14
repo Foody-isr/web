@@ -109,7 +109,7 @@ export function OrderHistoryContent({ restaurant }: Props) {
                       "Sign in to find your past orders and check out faster."}
                   </p>
                 </div>
-                <CustomerSignIn />
+                <CustomerSignIn restaurantId={restaurant.id} />
               </div>
             </motion.div>
           ) : (

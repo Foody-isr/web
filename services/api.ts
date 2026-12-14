@@ -1,3 +1,4 @@
+import { customerEmailHeaders, type StorefrontEmailContext } from "@/lib/storefront-email";
 import { recordOrderingConversion, usedOrderingAssistant } from "@/lib/assistant-metrics";
 import { assistantEventMediaType, readOrderAssistantStream } from "@/lib/order-assistant-stream";
 import { IMMEDIATE_GROUP_ID } from "@/lib/immediate-menu";
@@ -411,20 +412,20 @@ export async function registerCustomerEmail(input: {
   email: string;
   name: string;
   password: string;
-}): Promise<void> {
+}, context?: StorefrontEmailContext): Promise<void> {
   const res = await fetch(`${CUSTOMER_AUTH_PREFIX}/email/register`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: customerEmailHeaders(context),
     credentials: "same-origin",
     body: JSON.stringify(input),
   });
   await handleResponse<{ verification_required: boolean }>(res);
 }
 
-export async function resendCustomerVerificationCode(email: string): Promise<void> {
+export async function resendCustomerVerificationCode(email: string, context?: StorefrontEmailContext): Promise<void> {
   const res = await fetch(`${CUSTOMER_AUTH_PREFIX}/email/resend`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: customerEmailHeaders(context),
     credentials: "same-origin",
     body: JSON.stringify({ email }),
   });
@@ -433,11 +434,12 @@ export async function resendCustomerVerificationCode(email: string): Promise<voi
 
 export async function verifyCustomerEmail(
   email: string,
-  code: string
+  code: string,
+  context?: StorefrontEmailContext,
 ): Promise<{ account: GuestAuthAccount }> {
   const res = await fetch(`${CUSTOMER_AUTH_PREFIX}/email/verify`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: customerEmailHeaders(context),
     credentials: "same-origin",
     body: JSON.stringify({ email, code }),
   });
@@ -475,10 +477,10 @@ export async function verifyCustomerEmailCode(email: string, code: string): Prom
   return handleResponse<{ account: GuestAuthAccount }>(res);
 }
 
-export async function requestCustomerPasswordReset(email: string): Promise<void> {
+export async function requestCustomerPasswordReset(email: string, context?: StorefrontEmailContext): Promise<void> {
   const res = await fetch(`${CUSTOMER_AUTH_PREFIX}/email/password/forgot`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: customerEmailHeaders(context),
     credentials: "same-origin",
     body: JSON.stringify({ email }),
   });
@@ -489,10 +491,10 @@ export async function resetCustomerPassword(input: {
   email: string;
   code: string;
   newPassword: string;
-}): Promise<void> {
+}, context?: StorefrontEmailContext): Promise<void> {
   const res = await fetch(`${CUSTOMER_AUTH_PREFIX}/email/password/reset`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: customerEmailHeaders(context),
     credentials: "same-origin",
     body: JSON.stringify({
       email: input.email,

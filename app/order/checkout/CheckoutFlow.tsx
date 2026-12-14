@@ -1941,7 +1941,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
           <div className="space-y-8">
             {!preparedMode && !previewMode && customerSessionStatus === "anonymous" && orderType !== "dine_in" && (
               <section className="commerce-section" data-checkout-sign-in>
-                <CustomerSignIn variant="compact" initialEmail={customerEmail} initialName={[customerFirstName, customerName].filter(Boolean).join(" ")} />
+                <CustomerSignIn restaurantId={restaurant?.id ?? restaurantId} variant="compact" initialEmail={customerEmail} initialName={[customerFirstName, customerName].filter(Boolean).join(" ")} />
               </section>
             )}
             {(!preparedMode || !prepared.data?.started) && <section className="commerce-section commerce-contact">

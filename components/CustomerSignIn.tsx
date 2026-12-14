@@ -28,12 +28,14 @@ type Mode = "verify-email-start" | "verify-email-code" | "login" | "register" | 
 export function CustomerSignIn({
   onSignedIn,
   variant = "default",
+  restaurantId,
   initialEmail = "",
   initialName = "",
   descriptionId,
 }: {
   onSignedIn?: () => void;
   variant?: "default" | "checkout" | "entry" | "compact" | "verify" | "link" | "loyalty";
+  restaurantId?: number | string;
   initialEmail?: string;
   initialName?: string;
   descriptionId?: string;
@@ -110,6 +112,8 @@ export function CustomerSignIn({
       </div>}
       {mode && (
         <CustomerAuthDialog
+          key={restaurantId ?? "global"}
+          restaurantId={restaurantId}
           initialMode={mode}
           initialEmail={initialEmail}
           initialName={initialName}
@@ -127,6 +131,7 @@ export function CustomerSignIn({
 }
 
 function CustomerAuthDialog({
+  restaurantId,
   initialMode,
   onClose,
   onSignedIn,
@@ -135,6 +140,7 @@ function CustomerAuthDialog({
   compactButtons,
   returnFocusElement,
 }: {
+  restaurantId?: number | string;
   initialMode: "verify-email-start" | "login" | "register";
   initialEmail: string;
   initialName: string;
@@ -143,7 +149,8 @@ function CustomerAuthDialog({
   onClose: () => void;
   onSignedIn: () => void;
 }) {
-  const { t, direction } = useI18n();
+  const { t, direction, locale } = useI18n();
+  const storefront = restaurantId == null ? undefined : { restaurantId, locale };
   const titleId = useId();
   const descriptionId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -272,25 +279,21 @@ function CustomerAuthDialog({
         setSession(result.account);
         onSignedIn();
       } else if (mode === "register") {
-        await registerCustomerEmail({ email, name, password });
+        await registerCustomerEmail({ email, name, password }, storefront);
         setPassword("");
         setMode("verify");
         setNotice(
           t("accountCodeSent") || "We sent a 6-digit code to your email.",
         );
       } else if (mode === "verify") {
-        const result = await verifyCustomerEmail(email, code);
+        const result = await verifyCustomerEmail(email, code, storefront);
         setSession(result.account);
         onSignedIn();
       } else if (mode === "forgot") {
-        await requestCustomerPasswordReset(email);
+        await sendRecoveryCode();
         setMode("reset");
-        setNotice(
-          t("accountResetCodeSent") ||
-            "If an account exists for this email, a reset code has been sent.",
-        );
       } else {
-        await resetCustomerPassword({ email, code, newPassword: password });
+        await resetCustomerPassword({ email, code, newPassword: password }, storefront);
         setMode("login");
         setCode("");
         setPassword("");
@@ -306,14 +309,25 @@ function CustomerAuthDialog({
     }
   }
 
+  async function sendRecoveryCode() {
+    await requestCustomerPasswordReset(email, storefront);
+    setCode("");
+    setResendAt(Date.now() + 60_000);
+    setNotice(storefront ? t("storefrontResetSent") : t("accountResetCodeSent"));
+  }
+
   async function resendCode() {
     setBusy(true);
     setError("");
     try {
+      if (mode === "reset") {
+        await sendRecoveryCode();
+        return;
+      }
       if (mode === "verify-email-code") {
         await requestCustomerEmailCode(email, name);
         setResendAt(Date.now() + 60_000);
-      } else await resendCustomerVerificationCode(email);
+      } else await resendCustomerVerificationCode(email, storefront);
       setCode("");
       setNotice(t("accountCodeResent") || "A new code has been sent.");
     } catch (caught) {
@@ -396,6 +410,8 @@ function CustomerAuthDialog({
               : mode === "verify-email-start" ? t("accountVerifyOwnershipHint") : mode === "register"
                 ? t("accountCreateHint") ||
                   "One account works across Foody restaurants."
+                : mode === "forgot" && storefront ? t("storefrontForgotHint")
+                : mode === "reset" && storefront ? t("storefrontResetHint").replace("{email}", email)
                 : mode === "reset"
                   ? t("accountResetHint") ||
                     "Enter the email code and your new password."
@@ -432,7 +448,7 @@ function CustomerAuthDialog({
               required
             />
           )}
-          {mode !== "verify" && mode !== "verify-email-code" && (
+          {mode !== "verify" && mode !== "verify-email-code" && !(mode === "reset" && storefront) && (
             <AuthField
               label={t("email") || "Email"}
               value={email}
@@ -531,14 +547,17 @@ function CustomerAuthDialog({
               </button>
             </>
           )}
-          {(mode === "verify" || mode === "verify-email-code") && (
+          {(mode === "verify" || mode === "verify-email-code" || (mode === "reset" && storefront)) && (
             <button
               type="button"
-              disabled={busy || (mode === "verify-email-code" && remaining > 0)}
+              disabled={busy || (mode !== "verify" && remaining > 0)}
               onClick={() => void resendCode()}
             >
-              {t("accountResendCode")}{mode === "verify-email-code" && remaining > 0 ? ` (${remaining}s)` : ""}
+              {t("accountResendCode")}{mode !== "verify" && remaining > 0 ? ` (${remaining}s)` : ""}
             </button>
+          )}
+          {mode === "reset" && storefront && (
+            <button type="button" disabled={busy} onClick={() => switchMode("forgot")}>{t("accountChangeEmail")}</button>
           )}
           {mode === "verify-email-code" && <button type="button" disabled={busy} onClick={() => switchMode("verify-email-start")}>{t("accountChangeEmail")}</button>}
           {mode !== "login" && mode !== "verify-email-start" && mode !== "verify-email-code" && (

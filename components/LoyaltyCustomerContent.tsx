@@ -144,7 +144,7 @@ export function LoyaltyCustomerContent({
           <div className="space-y-6">
             <section className="space-y-4 rounded-2xl border border-[var(--divider)] bg-[var(--surface)] p-5 sm:p-7" aria-label={t("accountMenuTitle")}>
               <p id="loyalty-account-hint" className="leading-6">{t("loyaltySignInHint")}</p>
-              <CustomerSignIn variant="loyalty" descriptionId="loyalty-account-hint" />
+              <CustomerSignIn restaurantId={restaurant.id} variant="loyalty" descriptionId="loyalty-account-hint" />
             </section>
             <ProgramLayout restaurant={restaurant} program={program.data} action={null} />
           </div>
@@ -177,7 +177,7 @@ export function LoyaltyCustomerContent({
             <p className="text-sm text-[var(--text-muted)]">
               {t("loyaltyExistingMember")}
             </p>
-            <CustomerSignIn variant="entry" />
+            <CustomerSignIn restaurantId={restaurant.id} variant="entry" />
           </div>
         )}
       </div>
@@ -388,7 +388,7 @@ function MemberJourney({
     return (
       <div className="max-w-lg space-y-4">
         <p role="alert">{t("loyaltySessionChanged")}</p>
-        <CustomerSignIn variant="entry" />
+        <CustomerSignIn restaurantId={restaurant.id} variant="entry" />
       </div>
     );
   if (own.isPending || !journalReady)
