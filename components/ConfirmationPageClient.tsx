@@ -4,6 +4,7 @@ import { LifecycleFacts } from "@/components/OrderLifecycleFacts";
 import { guestOrderPayment, openHostedOrderPayment } from "@/lib/payment-return";
 import { commerceProvider } from "@/lib/sentry";
 import { formatLifecycleV2Money } from "@/lib/order-lifecycle-v2";
+import { LoyaltyOrderResult } from "./LoyaltyOrderHistory";
 import { LoyaltyPaymentResume } from "./LoyaltyPaymentResume";
 import { loyaltyCheckoutEnabled,isLoyaltyCheckoutPath } from "@/lib/loyalty-checkout";
 import { OrderDeliveryPromise } from "@/components/OrderDeliveryPromise";
@@ -247,6 +248,8 @@ export function ConfirmationPageClient({
               )}
             </div>
           )}
+          {liveLoyalty && !preview && !params.has("preview") && !tableId && !sessionId && account && paymentState === "paid" && !cancelled &&
+            <LoyaltyOrderResult key={[restaurantId,account.id,orderId].join(":")} restaurant={Number(restaurantId)} account={account.id} order={Number(orderId)} />}
           {!preview && !directPaymentPending && !paymentNeeded && (!tableId || !mobileInstallation) && (
             <InstallPrompt
               restaurantId={restaurantId}

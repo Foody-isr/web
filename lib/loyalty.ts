@@ -212,7 +212,7 @@ export function isLoyaltyCustomerPath(path: string): boolean {
   return (
     isLoyaltyCheckoutPath(path) || path === "loyalty/program" ||
     path === "me/loyalty-membership" ||
-    path === "me/loyalty-activity" || path === "me/loyalty-notifications" || path === "me/loyalty-rewards"
+    path === "me/loyalty-orders" || path === "me/loyalty-activity" || path === "me/loyalty-notifications" || path === "me/loyalty-rewards"
   );
 }
 
@@ -426,12 +426,23 @@ export function checkedLoyaltyRewards(value: unknown): LoyaltyRewardsPage {
   return value as unknown as LoyaltyRewardsPage;
 }
 
-/** Only the reward read accepts a singular bounded opaque pagination cursor. */
+/** Restrict pagination and order filters to their respective reads. */
 export function loyaltyCustomerQuery(
   path: string,
   query: URLSearchParams,
 ): URLSearchParams | null {
   const scoped = new URLSearchParams(query);
+  if (path === "me/loyalty-orders") {
+    const filter = scoped.has("before") ? "before" : "order_id";
+    const values = scoped.getAll(filter);
+    if (values.length > 1 || (values.length === 1 && (!/^[1-9]\d{0,9}$/.test(values[0]) || Number(values[0]) > 0xffffffff))) return null;
+    scoped.delete(filter);
+    const restaurant_id = loyaltyRestaurantQuery(scoped);
+    if (!restaurant_id) return null;
+    const query = new URLSearchParams({restaurant_id});
+    if (values.length) query.set(filter,values[0]);
+    return query;
+  }
   const cursor = scoped.getAll("cursor");
   if (path === "me/loyalty-rewards") {
     if (
@@ -446,4 +457,49 @@ export function loyaltyCustomerQuery(
   const result = new URLSearchParams({ restaurant_id: rid });
   if (cursor.length) result.set("cursor", cursor[0]);
   return result;
+}
+
+/** Project spend and visit rules using net product minor units. Avoid guessing
+ * when product-level rates, weight, or the payment day could affect the award. */
+export function estimateOrderCredit(rules: LoyaltyRules, productsMinor: number): number | undefined {
+  if (!integer(productsMinor)) return;
+  if (!productsMinor || productsMinor < rules.minimum_purchase_minor) return 0;
+  const extra = rules.earning;
+  if (extra?.products?.length || extra?.products_only || extra?.double_days) return;
+  const bonus = extra?.purchase_bonus;
+  const amount = rules.mode === 'visits'
+    ? 1 + (bonus ? Math.floor(productsMinor / bonus.spend_minor) * bonus.units : 0)
+    : Math.floor(productsMinor / rules.spend_step_minor) * rules.units_per_step + (bonus?.units ?? 0);
+  return integer(amount) ? amount : undefined;
+}
+
+export interface LoyaltyOrderCredits {
+  adjustments?: {order_id?:number; created_at:string; delta:number; balance:number}[];
+  orders: {order_id:number; paid_at:string; units:number}[];
+  unit?: 'points' | 'visits';
+  pending:boolean;
+  next_before?:number;
+}
+
+/** Reject inconsistent or replayed pages and any credit for a different requested order. */
+export function checkedOrderCredits(data:unknown, order?:number, before?:number):LoyaltyOrderCredits {
+  if (!object(data) || !Array.isArray(data.orders) || typeof data.pending!=='boolean' ||
+    data.orders.length > (order?1:15) || (data.pending && (!order || data.orders.length)) ||
+    ((data.orders.length || data.pending || data.unit!==undefined) && data.unit!=='points' && data.unit!=='visits')) return fail();
+  if (data.adjustments!==undefined) {
+    if (order || before || !data.unit || !Array.isArray(data.adjustments) || data.adjustments.length>20) return fail();
+    for (const row of data.adjustments) {
+      if (!object(row) || !date(row.created_at) || !Number.isSafeInteger(row.delta) || !row.delta ||
+          !Number.isSafeInteger(row.balance) || (row.order_id!==undefined && !integer(row.order_id,1)) ||
+          Object.keys(row).some(k=>!["order_id","created_at","delta","balance"].includes(k))) return fail();
+    }
+  }
+  let last=before ?? Infinity;
+  for (const row of data.orders) {
+    if (!object(row) || !integer(row.order_id,1) || Number(row.order_id)>=last || (order && row.order_id!==order) ||
+        !date(row.paid_at) || !integer(row.units)) return fail();
+    last=Number(row.order_id);
+  }
+  if (data.next_before!==undefined && (data.orders.length!==15 || data.next_before!==last)) return fail();
+  return data as unknown as LoyaltyOrderCredits;
 }

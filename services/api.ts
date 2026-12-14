@@ -4,7 +4,7 @@ import { IMMEDIATE_GROUP_ID } from "@/lib/immediate-menu";
 import { readOrderLifecycleV2, type OrderLifecycleV2Read } from '@/lib/order-lifecycle-v2';
 import { checkedWalletCapabilities, checkedWalletAssertion, checkedGoogleWalletURL } from "@/lib/loyalty-wallet";
 import { loyaltyCheckoutEnabled } from "@/lib/loyalty-checkout";
-import { checkedLoyaltyRewards, checkedLoyaltyProgram, checkedLoyaltyMembership, checkedLoyaltyEnrollment } from "@/lib/loyalty";
+import { checkedOrderCredits, checkedLoyaltyRewards, checkedLoyaltyProgram, checkedLoyaltyMembership, checkedLoyaltyEnrollment } from "@/lib/loyalty";
 import type { LoyaltyProgram, LoyaltyMembershipSnapshot, LoyaltyEnrollmentInput } from "@/lib/types";
 import { normalizeCustomerPhone } from "@/lib/customer-phone";
 import { readOrderLifecycle } from "@/lib/order-lifecycle";
@@ -1028,7 +1028,7 @@ export function serializeCustomerOrder(payload: OrderPayload): string {
 }
 
 /** Create one order, persisting a loyalty intent before sending when selected. */
-export async function createOrder(payload: OrderPayload, loyaltyOptions?: {account:number;beforeSend:(wire:string)=>Promise<void>}): Promise<OrderResponse> {
+export async function createOrder(payload: OrderPayload, loyaltyOptions?: {account:number;beforeSend:(wire:string)=>Promise<void>}, expectedAccount?: number): Promise<OrderResponse> {
   const failure = { event: 'order.create_failed' } as const;
   let wire: string;
   try {
@@ -1047,7 +1047,7 @@ export async function createOrder(payload: OrderPayload, loyaltyOptions?: {accou
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      ...(payload.loyaltyReward ? { "X-Foody-Loyalty-Account": String(loyaltyOptions!.account) } : {}),
+      ...(payload.loyaltyReward || expectedAccount ? { "X-Foody-Loyalty-Account": String(loyaltyOptions?.account ?? expectedAccount) } : {}),
     },
     credentials: "same-origin", body: wire, redirect: "error",
   }, failure);
@@ -3111,4 +3111,15 @@ export async function revokeLoyaltyWallet(
     await handleResponse<unknown>(response);
     throw new ApiError("wallet_unavailable", 503);
   }
+}
+
+/** Read settled loyalty credits through the gateway bound to the current signed-in customer. */
+export async function fetchLoyaltyOrderCredits(restaurant:number, account:number, signal:AbortSignal, filter:{order?:number;before?:number}={}) {
+  const params=new URLSearchParams({restaurant_id:String(restaurant)});
+  if(filter.order) params.set('order_id',String(filter.order));
+  if(filter.before) params.set('before',String(filter.before));
+  const res=await fetch(CUSTOMER_API_PREFIX+'/me/loyalty-orders?'+params, {
+    cache:'no-store', credentials:'same-origin', signal, redirect:'error', headers:{'X-Foody-Loyalty-Account':String(account)}
+  });
+  return checkedOrderCredits(await handleResponse<unknown>(res),filter.order,filter.before);
 }

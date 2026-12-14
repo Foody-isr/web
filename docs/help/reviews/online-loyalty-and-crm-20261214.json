@@ -1,0 +1,71 @@
+{
+  "files": [
+    {
+      "path": "app/order/checkout/CheckoutFlow.tsx",
+      "baseSha256": "eb73a22753c85c55abb1d3f73cfa5a2bb49aa8de9c6f4301785fc4164f2f2538",
+      "sha256": "e7511837bd6d0e9acae18cc4ac4a1ab15be9f9403d99d87d9d7ca6ff621e25bf",
+      "features": [
+        "orders-events",
+        "orders-internal-sumit-checkout",
+        "stancer-cash-guarantee"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "Le nouveau choix porte sur la fidélité des commandes web ordinaires. Les paniers préparés sont exclus, et les contrôles de garantie, de règlement et de réservation conservent les mêmes règles."
+    },
+    {
+      "path": "components/ConfirmationPageClient.tsx",
+      "baseSha256": "881cf3a95faf03353e27cf1c4f8fa5d23092b20482416402d21c6ec3b8ddc339",
+      "sha256": "f93fa3fba2fa88dabcf3d6e1138bc156c81f04f338bbf2c4a23b11c76a7fde77",
+      "features": [
+        "orders-events"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "Le crédit ne peut être fourni que pour un achat web identifié avec adhésion et paiement confirmé. Ce composant ne modifie ni les modalités ni les étapes des commandes événementielles."
+    },
+    {
+      "path": "components/website-v3/SiteHeader.tsx",
+      "baseSha256": "e50153949d9d1b75c7cd0941f6cd3172dc1c56f15d3369a14bad29a58267e35e",
+      "sha256": "aa42dd8bf676de62414c3f57dfb37c86b529f2db315bb31e0add6b997a26257a",
+      "features": [
+        "website-design",
+        "website-journey",
+        "website-order-design",
+        "website-qr-customize-your-site",
+        "website-sections"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "Le lien de fidélité publié est traité dans le guide de navigation. Aucun réglage du constructeur, de mise en page, de thème, de parcours ou de section n’est ajouté."
+    },
+    {
+      "path": "lib/i18n.tsx",
+      "baseSha256": "4c21279254ea27814fb29ef1897fff5a7ebd32e5dd8aa7e2657003ed68301071",
+      "sha256": "8eaa3e29aeffe73613ba91cbe3c4997d9e9ca4903600420dce83c5c06924e894",
+      "features": [
+        "guest-catering",
+        "menu-product-photos",
+        "menu-variants-and-sizes",
+        "orders-internal-sumit-checkout",
+        "payments-how-payments-work",
+        "stancer-cash-guarantee",
+        "website-sections"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "Les nouvelles chaînes concernent les gains et l’adhésion. Le texte de la carte Wallet décrit le suivi en ligne. Les textes de gestion de carte bancaire, des fiches produits, des sections et des commandes traiteur ou préparées restent identiques."
+    },
+    {
+      "path": "services/api.ts",
+      "baseSha256": "972f5d6113e72ad62b94b5a2bef7a062515bf0b1c3a319c43acaa19031d20aad",
+      "sha256": "5ff0facf7d2d29da3de92e116639162f0862ccd3d61224c0d4ba25f1d6701311",
+      "features": [
+        "combos",
+        "guest-catering",
+        "menu-product-photos",
+        "orders-events",
+        "orders-internal-sumit-checkout",
+        "stancer-cash-guarantee"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "La lecture des gains et la vérification de session s’appliquent au parcours de fidélité. Les API de catalogue, de traiteur, de garantie et de création des paniers préparés conservent leurs paramètres et leurs réponses."
+    }
+  ]
+}

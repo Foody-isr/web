@@ -634,3 +634,35 @@ test('a member enrolls this browser separately and withdraws restaurant messages
   expect((await readState(page)).pushChanges.at(-1)).toMatchObject({enabled:false});
   await expect(join(page)).toHaveCount(0);
 });
+
+test("the card remains reachable on mobile without a navigation menu", async ({page,context,request}) => {
+  await request.post(controlURL+"/__control", {data:{websiteHeader:{
+    version:1, layout:"left", navigation:{enabled:false,links:[]}, icons:{cart:false,search:false},
+  }}});
+  await setup(page,context,false);
+  await page.setViewportSize({width:390,height:844});
+  await page.goto("http://9001.localhost:3131/account");
+  const link=page.locator("[data-loyalty-entry]");
+  await expect(link).toHaveAttribute("href","/account/loyalty");
+  await link.click();
+  await expect(page.getByRole("button",{name:"Créer un compte"})).toBeVisible();
+  await expect(page.locator("[data-loyalty-history]")).toHaveCount(0);
+});
+
+test("an enrolled customer can share the card number and see staff adjustments without internal notes",async ({page,context,request})=>{
+  await request.post(controlURL+"/__control",{data:{reset:true,member:{balance:3}}});
+  await setup(page,context);
+  await page.setViewportSize({width:390,height:844});
+  await page.route("**/api/customer-api/me/loyalty-orders?**",r=>r.fulfill({json:{
+    orders:[],pending:false,unit:"visits",
+    adjustments:[{order_id:117,created_at:"2026-12-13T12:00:00Z",delta:1,balance:3}]
+  }}));
+  await page.goto("/r/9001/account/loyalty");
+  await page.getByText("Numéro de carte",{exact:true}).click();
+  await expect(page.getByText("33333333-3333-4333-8333-333333333333",{exact:true})).toBeVisible();
+  const changes=page.locator("[data-card-adjustments]");
+  await expect(changes).toContainText("Commande n° 117");
+  await expect(changes).toContainText("+1 visite");
+  await expect(changes).toContainText("Solde après ajustement 3 visites");
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+});

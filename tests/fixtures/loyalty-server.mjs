@@ -52,9 +52,26 @@ createServer(async (request, response) => {
     return json(response, 200, { ok: true });
   }
   if (path === '/api/v1/public/auth/providers') return json(response, 200, {});
+  if (path === '/api/v1/public/auth/checkout' && request.method==='POST') {
+    return json(response, 200, {token:'synthetic-loyalty-a',account:{id:71001,name:'Demo Buyer',email:'demo@example.invalid',email_verified:false}});
+  }
   if (path === '/api/v1/public/auth/email/login') return json(response, 200, { token: 'synthetic-loyalty-a', account: { id: 71001, name: 'Demo Camille', email: 'camille@example.invalid' } });
   const account = accountFor(request);
   if (path === '/api/v1/public/me') return json(response, account ? 200 : 401, account ? { account: { id: account, name: account === 71001 ? 'Demo Camille' : 'Demo Alex', email: 'demo@example.invalid' } } : { error: 'sign_in_required' });
+  if (path === '/api/v1/public/me/loyalty-orders') {
+    if (!account) return json(response,401,{error:'sign_in_required'});
+    const rid = Number(searchParams.get('restaurant_id'));
+    const order = state.checkouts['regular'];
+    const rows = state.members[rid+':'+account] && order?.account === account && order.restaurant === rid
+      ? [{order_id:99,paid_at:'2026-11-07T09:00:00Z',units:1}] : [];
+    return json(response, 200, {orders:rows,unit:'visits',pending:false});
+  }
+  if (path === '/api/v1/public/orders' && request.method==='POST') {
+    const restaurant = Number(searchParams.get('restaurant_id'));
+    const order={id:99,total_amount:24,currency:'ILS',payment_status:'paid',order_status:'pending_review',payment_method:'pay_now',receipt_token:'synthetic-ordinary-receipt'};
+    state.checkouts.regular={order,account,restaurant,joined:!!state.members[restaurant+':'+account]};
+    return json(response,201,{order});
+  }
   if (path === '/api/v1/public/me/orders') return json(response, 200, { orders: [] });
   if (path==='/api/v1/public/me/checkout-profile') {
     if(request.method==='PUT') state.profileWrites++;
