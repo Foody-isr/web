@@ -69,6 +69,7 @@ import {
   availabilityReasonText,
   checkRestaurantAvailability,
 } from "@/lib/availability";
+import { SchedulingFields } from "@/components/SchedulingFields";
 import { CheckoutScheduleCalendar } from "./CheckoutScheduleCalendar";
 import { CheckoutHeader } from "./CheckoutHeader";
 import { CheckoutIframe } from "./CheckoutIframe";
@@ -77,7 +78,7 @@ import { DeliverySchedulePanel } from "@/components/DeliverySchedulePanel";
 import type { DeliveryCheckResult } from "@/services/api";
 import { OrderDetailsModal, SchedulingIntent } from "@/components/OrderDetailsModal";
 import { customerPhoneCountries, customerPhoneParts, normalizeCustomerPhone } from "@/lib/customer-phone";
-import { ensureCheckoutPhone, resolveCheckoutForm } from "@/lib/checkout-fields";
+import { ensureCheckoutPhone, isFieldHidden, resolveCheckoutForm } from "@/lib/checkout-fields";
 import { vatMultiplier, VAT_RATE_PERCENT, currencySymbol, formatMoney, type MoneyFormatter } from "@/lib/constants";
 import { useTableSession } from "@/store/useTableSession";
 import { useGuestAuth } from "@/store/useGuestAuth";
@@ -295,8 +296,21 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
   }, [restaurantId, entrySelection, orderType, previewMode, preparedMode]);
   const [deliveryCity, setDeliveryCity] = useState("");
   const [deliveryFloor, setDeliveryFloor] = useState("");
-  const [deliveryApt, setDeliveryApt] = useState("");
-  const [deliveryEntryCode, setDeliveryEntryCode] = useState("");
+  // In preview mode the parent's posted config wins so the owner sees their
+  // draft live without publishing.
+  const checkoutForm = useMemo(() => {
+    if (previewMode && previewDraft) {
+      if (orderType === "delivery") return ensureCheckoutPhone(previewConfig?.delivery ?? null);
+      if (orderType === "pickup") return ensureCheckoutPhone(previewConfig?.pickup ?? null);
+      return null;
+    }
+    return ensureCheckoutPhone(resolveCheckoutForm(restaurant, orderType));
+  }, [previewMode, previewDraft, previewConfig, restaurant, orderType]);
+
+  const dateOnly = orderType === "delivery" && checkoutForm?.date_only === true && !preparedMode;
+  const emailField = checkoutForm?.fields.find(field => field.kind === "builtin" && field.id === "customer_email" && field.enabled);
+  const [enteredApt, setDeliveryApt] = useState("");
+  const [enteredEntryCode, setDeliveryEntryCode] = useState("");
   const [deliveryNotes, setDeliveryNotes] = useState("");
   const [pickupNotes, setPickupNotes] = useState("");
   const [deliveryLatLng, setDeliveryLatLng] = useState<{ lat: number; lng: number } | null>(null);
@@ -354,6 +368,18 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
   // Values for owner-defined custom fields, keyed by field id. Empty when the
   // restaurant is on the legacy hard-coded checkout (or has no custom fields).
   const [customFieldValues, setCustomFieldValues] = useState<Record<string, string | boolean>>({});
+  const contactValues = useMemo<Record<string, string | boolean>>(() => ({
+    ...customFieldValues,
+    ...(emailField ? { customer_email: customerEmail } : {}),
+    customer_first_name: customerFirstName, customer_name: customerName, customer_phone: customerPhone,
+    delivery_address: deliveryAddress, delivery_city: deliveryCity, delivery_floor: deliveryFloor,
+    delivery_apt: enteredApt, delivery_entry_code: enteredEntryCode, delivery_notes: deliveryNotes, pickup_notes: pickupNotes,
+  }), [customFieldValues, emailField, customerEmail, customerFirstName, customerName, customerPhone, deliveryAddress, deliveryCity, deliveryFloor, enteredApt, enteredEntryCode, deliveryNotes, pickupNotes]);
+  const showDetail = (id: "delivery_apt" | "delivery_entry_code") =>
+    !checkoutForm || checkoutForm.fields.some(field =>
+      field.kind === "builtin" && field.id === id && !isFieldHidden(field, contactValues));
+  const deliveryApt = showDetail("delivery_apt") ? enteredApt : "";
+  const deliveryEntryCode = showDetail("delivery_entry_code") ? enteredEntryCode : "";
   const customFieldDrafts = useRef<Record<string, Record<string, string | boolean>>>({});
   const customFieldMode = useRef(orderType);
   useEffect(() => {
@@ -393,7 +419,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
   const zoneCalendar = deliveryResult?.schedule;
   const zoneScheduled = !!zoneCalendar;
   const zoneMode = zoneCalendar ? deliveryModeForDate(zoneCalendar, scheduledFor) : undefined;
-  const submissionWindow = deliveryWindowForOrder(zoneCalendar, scheduledFor && selectedSlot ? {scheduledFor,selectedSlot} : null);
+  const submissionWindow = deliveryWindowForOrder(zoneCalendar, scheduledFor && selectedSlot ? {scheduledFor,selectedSlot} : null, dateOnly);
   const schedulingConfig: SchedulingConfigResponse | null = zoneCalendar ? { enabled: true, slotsByDate: zoneCalendar.slots_by_date, slotDurationMinutes: 0, requirePrepayment: zoneCalendar.require_prepayment, leadTimeMinutes: zoneCalendar.lead_time_minutes, immediateAvailable: false } : schedulingResolvedKey === schedulingRequestKey ? generalSchedulingConfig : null;
   const isScheduled = zoneScheduled || (!!rules?.canChooseTime && requestedScheduling);
 
@@ -468,7 +494,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
   const legacyImmediateCart =
     hydrated && lines.length > 0 && lines.every((l) => isImmediateItem(freshMenu?.items.find(item=>item.id===l.item.id)??l.item, batchClosed));
   const requiresCalendar = !preparedMode && requiresPreorderCalendar(restaurant, orderType);
-  const cartIsImmediate = !zoneScheduled && !requiresCalendar && (batchConfig?.immediateAvailable === true || legacyImmediateCart);
+  const cartIsImmediate = !(dateOnly && restaurant?.schedulingEnabled && !restaurant.batchFulfillmentEnabled) && !zoneScheduled && !requiresCalendar && (batchConfig?.immediateAvailable === true || legacyImmediateCart);
   // Scheduled and batch-fulfillment orders target a future date, so today's sold-out
   // state isn't the right gate — mirror the mutation, which skips the real-time check
   // for them. Leave the per-line map empty so nothing is flagged or blocked. Immediate
@@ -612,7 +638,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
   // The server told us this cart cannot be handed over now: something in it
   // still needs preparation. There is then nothing to opt into, so the flow
   // stops offering "schedule for later" and simply asks when.
-  const slotRequired = slotSelectable && (requiresCalendar || schedulingConfig?.immediateAvailable === false);
+  const slotRequired = slotSelectable && (dateOnly || requiresCalendar || schedulingConfig?.immediateAvailable === false);
   const selectionValid = !!(scheduledFor && selectedSlot && schedulingConfig?.slotsByDate[scheduledFor]?.some(slot => slot.start === selectedSlot.start && slot.end === selectedSlot.end));
   const slotMissing = slotSelectable && (isScheduled || slotRequired) && !selectionValid;
   const scheduleChecking = zoneScheduled ? zoneStatus !== "ok" : schedulingLoading || schedulingResolvedKey !== schedulingRequestKey;
@@ -817,11 +843,11 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
         setSchedulingResolvedKey(schedulingRequestKey);
         const selection = schedulingSelectionRef.current;
         // The customer can still be choosing a time for a day they just picked.
-        if (config.enabled && selection.date && !selection.slot && config.slotsByDate[selection.date]?.length) return;
-        if (restaurant.preordersOnly || !config.immediateAvailable || (selection.date && selection.slot)) {
+        if (!dateOnly && config.enabled && selection.date && !selection.slot && config.slotsByDate[selection.date]?.length) return;
+        if (dateOnly || restaurant.preordersOnly || !config.immediateAvailable || (selection.date && selection.slot)) {
           setIsScheduled(true);
           const previous = selection.date && selection.slot ? { scheduledFor: selection.date, selectedSlot: selection.slot } : null;
-          const next = config.enabled ? resolveSchedulingSelection(config.slotsByDate, previous) : null;
+          const next = config.enabled ? resolveSchedulingSelection(config.slotsByDate, previous, dateOnly) : null;
           setScheduleAdjusted(!!previous && JSON.stringify(previous) !== JSON.stringify(next));
           setScheduledFor(next?.scheduledFor ?? null);
           setSelectedSlot(next?.selectedSlot ?? null);
@@ -837,7 +863,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
       })
       .finally(() => { if (current) setSchedulingLoading(false); });
     return () => { current = false; };
-  }, [restaurantId, restaurant, orderType, fulfillmentItems, freshMenu, calendarRetry, schedulingRequestKey, zoneScheduled, preparedMode]);
+  }, [restaurantId, restaurant, orderType, fulfillmentItems, freshMenu, calendarRetry, schedulingRequestKey, zoneScheduled, preparedMode, dateOnly]);
 
   // Time and catalog edits can retire a slot even when the cart stays unchanged.
   useEffect(() => {
@@ -889,7 +915,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
         if (r.deliverable) {
           if (r.schedule) {
             const previous=schedulingSelectionRef.current;
-            const next=resolveDeliverySelection(r.schedule, previous.date && previous.slot ? {scheduledFor:previous.date,selectedSlot:previous.slot} : null);
+            const next=resolveDeliverySelection(r.schedule, previous.date && previous.slot ? {scheduledFor:previous.date,selectedSlot:previous.slot} : null, dateOnly);
             setIsScheduled(true);setScheduledFor(next?.scheduledFor??null);setSelectedSlot(next?.selectedSlot??null);
           }
           setZoneStatus('ok');
@@ -912,7 +938,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
       }
     }, 500);
     return () => { cancelled = true; clearTimeout(handle); };
-  }, [orderType, deliveryLatLng, deliveryAddress, deliveryCity, restaurantId, autocompleteEnabled, addressSelection, fulfillmentItems, deliveryRequestKey, calendarRetry, preparedMode]);
+  }, [orderType, deliveryLatLng, deliveryAddress, deliveryCity, restaurantId, autocompleteEnabled, addressSelection, fulfillmentItems, deliveryRequestKey, calendarRetry, preparedMode, dateOnly]);
 
   useEffect(() => {
     if (orderType !== 'delivery' || !restaurantId) return;
@@ -1110,7 +1136,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
         orderType,
         customerName: composedCustomerName,
         customerPhone: normalizePhone(customerPhone),
-        customerEmail: customerEmail.trim() || undefined,
+        customerEmail: !checkoutForm || emailField || emailEnrollment || guestAccount ? customerEmail.trim() || undefined : undefined,
         customerLocale: locale,
         deliveryAddressToken: orderType === "delivery" ? addressSelection?.token : undefined,
         addressChoiceObservation: orderType === "delivery" ? addressSelection?.observation : undefined,
@@ -1308,7 +1334,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
       if (error.message === "weight_hold_changed" || error.message === "weight_hold_unavailable") {
         void fetchRestaurant(restaurantId).then(setRestaurant).catch(() => setRestaurant(current => current ? { ...current, weightHoldBufferPercent: undefined } : current));
       }
-      if (["delivery_slot_changed","delivery_slot_required","delivery_calendar_unavailable","same_day_disabled","same_day_outside_coverage","same_day_unavailable","delivery_order_deadline_passed","fulfillment_availability_changed","batch_ordering_closed"].includes(error.message)) setCalendarRetry(value=>value+1);
+      if (["delivery_slot_changed","delivery_slot_unavailable","delivery_slot_required","delivery_calendar_unavailable","same_day_disabled","same_day_outside_coverage","same_day_unavailable","delivery_order_deadline_passed","fulfillment_availability_changed","batch_ordering_closed"].includes(error.message)) setCalendarRetry(value=>value+1);
       if (error.message === 'delivery_address_selection_required') {
         const submitted = submittedAddress.current;
         if (submitted?.revision === addressRevision.current && submitted.selection) {
@@ -1354,6 +1380,9 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
       case "same_day_disabled": return t("deliveryTodayDisabled");
       case "same_day_outside_coverage": return t("deliveryTodayOutsideCoverage");
       case "same_day_unavailable": return t("deliveryTodayUnavailable");
+      case "invalid_customer_email":
+        return t("invalidConfirmationEmail");
+      case "delivery_slot_unavailable":
       case "delivery_slot_changed":
         return t("deliverySlotChanged");
       case "delivery_slot_required":
@@ -1395,25 +1424,14 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
   // Checkout-form builder: when the restaurant has materialised a config for
   // the current order type, render fields from that config and respect its
   // require_auth flag. Otherwise null → legacy hard-coded flow runs unchanged.
-  // In preview mode the parent's posted config wins so the owner sees their
-  // draft live without publishing.
-  const checkoutForm = useMemo(() => {
-    if (previewMode && previewDraft) {
-      if (orderType === "delivery") return ensureCheckoutPhone(previewConfig?.delivery ?? null);
-      if (orderType === "pickup") return ensureCheckoutPhone(previewConfig?.pickup ?? null);
-      return null;
-    }
-    return ensureCheckoutPhone(resolveCheckoutForm(restaurant, orderType));
-  }, [previewMode, previewDraft, previewConfig, restaurant, orderType]);
-
   const checkoutProfileInput: CustomerCheckoutProfileInput = {
     name: [customerFirstName, customerName].map(value => value.trim()).filter(Boolean).join(" ") || guestAccount?.name || "",
     phone: normalizePhone(customerPhone),
     order_type: orderType === "delivery" ? "delivery" : "pickup",
     custom_fields: rememberedCheckoutFields(checkoutForm, customFieldValues),
     ...(orderType === "delivery" ? { delivery: {
-      address: deliveryAddress, city: deliveryCity, floor: deliveryFloor, apt: deliveryApt,
-      entry_code: deliveryEntryCode, delivery_notes: deliveryNotes, address_token: addressSelection?.token,
+      address: deliveryAddress, city: deliveryCity, floor: deliveryFloor, apt: enteredApt,
+      entry_code: enteredEntryCode, delivery_notes: deliveryNotes, address_token: addressSelection?.token,
     } } : {}),
   };
   const checkoutDetailsChanged = hasCheckoutProfileChanges(checkoutProfile.data?.profile, checkoutProfileInput, checkoutForm);
@@ -1427,7 +1445,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
       ? savedCardCapability || cardSaveUnavailable
       : customerSessionStatus === "anonymous" && emailEnrollment && paymentCapabilities.data?.enabled === true);
   const accountEnrollment = !preparedMode && !previewMode && orderType !== "dine_in" && (customerSessionStatus === "anonymous"
-    ? <CheckoutAccountEnrollment email={customerEmail} password={enrollmentPassword} enabled={emailEnrollment}
+    ? <CheckoutAccountEnrollment contactEmail={!!emailField} email={customerEmail} password={enrollmentPassword} enabled={emailEnrollment}
         onEmailChange={value => { setCustomerEmail(value); setEnrollmentError(""); }} onPasswordChange={value => { setEnrollmentPassword(value); setEnrollmentError(""); }}
         onEnabledChange={value => { setEmailEnrollment(value); setEnrollmentPassword(""); setSaveCard(false); setEnrollmentError(""); createOrderMutation.reset(); }}
         onSignedIn={() => { setEnrollmentPassword(""); setEmailEnrollment(false); setSaveCard(false); setRememberDetails(true); setAccountEnrollmentCompleted(true); }}
@@ -1500,12 +1518,6 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
 
   const detailsScope = `${restaurantId}:${guestAccount?.id}:${orderType}`;
   const compactContactEligible = (!preparedMode && !previewMode) && orderType !== "dine_in" && customerSessionStatus === "authenticated" && checkoutProfile.isSuccess;
-  const contactValues = useMemo<Record<string, string | boolean>>(() => ({
-    ...customFieldValues,
-    customer_first_name: customerFirstName, customer_name: customerName, customer_phone: customerPhone,
-    delivery_address: deliveryAddress, delivery_city: deliveryCity, delivery_floor: deliveryFloor,
-    delivery_apt: deliveryApt, delivery_entry_code: deliveryEntryCode, delivery_notes: deliveryNotes, pickup_notes: pickupNotes,
-  }), [customFieldValues, customerFirstName, customerName, customerPhone, deliveryAddress, deliveryCity, deliveryFloor, deliveryApt, deliveryEntryCode, deliveryNotes, pickupNotes]);
   const contactControls = useCallback(() => Array.from(contactFieldsRef.current?.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input,select,textarea") ?? [])
     .filter(control => control.type !== "checkbox"), []);
   const addressReadyForSummary = orderType !== "delivery" || (!!deliveryAddress.trim() && !!deliveryCity.trim() && !autocomplete.isPending && !autocomplete.isError && (!autocompleteEnabled || !!addressSelection));
@@ -1821,12 +1833,12 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     if (openLocalCart?.(cartHref)) event.preventDefault();
   };
-  const fulfillmentTiming = preparedMode ? prepared.data?.scheduled_for ? <>{formatDateLabel(prepared.data.scheduled_for.slice(0, 10), locale)}{prepared.data.window_start && prepared.data.window_end && <> · <bdi dir="ltr">{prepared.data.window_start} – {prepared.data.window_end}</bdi></>}</> : t("asSoonAsPossible") : (isScheduled && scheduledFor && selectedSlot ? `${formatDateLabel(scheduledFor, locale)} · ${zoneMode === "restaurant" ? t("deliverySlotPending") : `${selectedSlot.start} – ${selectedSlot.end}`}`
+  const fulfillmentTiming = preparedMode ? prepared.data?.scheduled_for ? <>{formatDateLabel(prepared.data.scheduled_for.slice(0, 10), locale)}{prepared.data.window_start && prepared.data.window_end && <> · <bdi dir="ltr">{prepared.data.window_start} – {prepared.data.window_end}</bdi></>}</> : t("asSoonAsPossible") : (isScheduled && scheduledFor && selectedSlot ? dateOnly ? formatDateLabel(scheduledFor, locale) : `${formatDateLabel(scheduledFor, locale)} · ${zoneMode === "restaurant" ? t("deliverySlotPending") : `${selectedSlot.start} – ${selectedSlot.end}`}`
     : restaurant?.batchFulfillmentEnabled && !cartIsImmediate ? batchConfig?.enabled ? <>
       {batchConfig.fulfillmentDays.map(day => {
         const window = orderType === "delivery" ? day.deliveryWindow : day.pickupWindow;
         if (!window) return null;
-        return <span className="block" key={day.date}>{formatDateLabel(day.date, locale)}{window ? ` · ${window.start} – ${window.end}` : ""}</span>;
+        return <span className="block" key={day.date}>{formatDateLabel(day.date, locale)}{!dateOnly && window ? ` · ${window.start} – ${window.end}` : ""}</span>;
       })}
     </> : undefined : slotRequired ? t("chooseDateCta") : t("asSoonAsPossible"));
   const canEditLocation = (!preparedMode && checkoutOrderingAvailable && !previewMode && !!restaurant) && orderType !== "dine_in" && !!rules?.canChooseLocation;
@@ -1838,11 +1850,11 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
   const fulfillmentSummary = <CommerceFulfillment
     compact={!reviewCart}
     location={needsServiceChoice ? websiteCopy.chooseMode : `${orderTypeLabel}${orderType === "pickup" && restaurant?.address ? `: ${restaurant.address}` : orderType === "delivery" && deliveryAddress ? `: ${deliveryAddress}${deliveryCity ? `, ${deliveryCity}` : ''}` : ""}`}
-    timing={needsServiceChoice ? undefined : isScheduled && slotSelectable ? <span><span className="block text-xs">{t(zoneScheduled ? "deliveryCalendarTitle" : "preparationSelectedSlot")}</span>{fulfillmentTiming}</span> : fulfillmentTiming}
+    timing={needsServiceChoice ? undefined : isScheduled && slotSelectable ? <span><span className="block text-xs">{t(dateOnly || zoneScheduled ? "deliveryCalendarTitle" : "preparationSelectedSlot")}</span>{fulfillmentTiming}</span> : fulfillmentTiming}
     onLocation={canEditLocation ? () => setFulfillmentOpen(true) : undefined}
     onTime={!needsServiceChoice && !preparedMode && checkoutOrderingAvailable && !zoneScheduled && !previewMode && restaurant && orderType !== "dine_in" && rules?.canChooseTime ? () => setOrderDetailsOpen(true) : undefined}
   >
-    {!needsServiceChoice && !zoneScheduled && slotSelectable && restaurant && <PreparationAvailability restaurant={restaurant} config={schedulingConfig} selection={scheduledFor && selectedSlot ? { scheduledFor, selectedSlot } : null}
+    {!needsServiceChoice && !dateOnly && !zoneScheduled && slotSelectable && restaurant && <PreparationAvailability restaurant={restaurant} config={schedulingConfig} selection={scheduledFor && selectedSlot ? { scheduledFor, selectedSlot } : null}
       loading={scheduleChecking} error={schedulingError} adjusted={scheduleAdjusted}
       onRetry={() => setCalendarRetry(value => value + 1)} onChooseEarliest={intent => handleOrderDetailsConfirm(orderType, intent)} />}
     {!checkoutOrderingAvailable && restaurant && <p data-checkout-ordering-unavailable role="status" className="mt-3 text-sm text-[var(--text-muted)]">
@@ -1979,7 +1991,9 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
                     <CheckoutBuilderFields
                       phoneInvalid={phoneError}
                       collapsed={compactContact}
-                      form={checkoutForm}
+                      form={emailEnrollment && emailField && !emailField.required ? {
+                        ...checkoutForm, fields: checkoutForm.fields.map(field => field === emailField ? {...field, required: true} : field),
+                      } : checkoutForm}
                       restaurantId={restaurantId}
                       autocompleteEnabled={autocompleteEnabled}
                       addressSelectionToken={addressSelection?.token}
@@ -1990,6 +2004,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
                         customerFirstName,
                         customerName,
                         customerPhone,
+                        customerEmail,
                         deliveryAddress,
                         deliveryCity,
                         deliveryFloor,
@@ -2004,6 +2019,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
                           case "customer_first_name": setCustomerFirstName(v); break;
                           case "customer_name":    setCustomerName(v); break;
                           case "customer_phone":   handleCustomerPhoneChange(v); break;
+                          case "customer_email":   setCustomerEmail(v); break;
                           // An address selection writes the text first and the
                           // verified coordinate immediately afterwards. Any
                           // later manual edit must invalidate that coordinate,
@@ -2197,9 +2213,9 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
                   </div>
                   {compactContactEligible && detailsEditing && <button type="button" className="commerce-secondary" data-finish-checkout-details onClick={finishContactDetails}>{t("done")}</button>}
 
-                  {!zoneScheduled && requiresCalendar && (restaurant?.batchFulfillmentEnabled ? batchError : schedulingError) && <p role="alert" className="text-sm text-red-600">{websiteCopy.scheduleError} <button type="button" className="underline" onClick={() => setCalendarRetry(value => value + 1)}>{websiteCopy.retry}</button></p>}
+                  {!zoneScheduled && (requiresCalendar || (dateOnly && slotSelectable)) && (restaurant?.batchFulfillmentEnabled ? batchError : schedulingError) && <p role="alert" className="text-sm text-red-600">{websiteCopy.scheduleError} <button type="button" className="underline" onClick={() => setCalendarRetry(value => value + 1)}>{websiteCopy.retry}</button></p>}
                   {}
-                  {zoneCalendar && deliveryResult && <DeliverySchedulePanel currency={currency} result={deliveryResult} selection={scheduledFor && selectedSlot ? {scheduledFor,selectedSlot} : null} onChange={intent=>{setScheduledFor(intent.scheduledFor);setSelectedSlot(intent.selectedSlot);}} onPickup={!catalogueMode && restaurant?.pickupEnabled ? ()=>handleOrderDetailsConfirm("pickup",null) : undefined} />}
+                  {zoneCalendar && deliveryResult && <DeliverySchedulePanel dateOnly={dateOnly} currency={currency} result={deliveryResult} selection={scheduledFor && selectedSlot ? {scheduledFor,selectedSlot} : null} onChange={intent=>{setScheduledFor(intent.scheduledFor);setSelectedSlot(intent.selectedSlot);}} onPickup={!catalogueMode && restaurant?.pickupEnabled ? ()=>handleOrderDetailsConfirm("pickup",null) : undefined} />}
                   {slotSelectable && !zoneScheduled && (
                     // The collapsed summary is for a schedule the customer
                     // chose. When the cart's preparation time forced one, we
@@ -2238,9 +2254,9 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
                         {slotRequired ? (
                           <div>
                             <p className="font-semibold text-sm text-[var(--checkout-heading,var(--text))]">
-                              {t(orderType === "delivery" ? "chooseWhenDelivery" : "chooseWhenPickup")}
+                              {t(dateOnly ? "deliveryChooseDay" : orderType === "delivery" ? "chooseWhenDelivery" : "chooseWhenPickup")}
                             </p>
-                            {schedulingPromiseNote && (
+                            {!dateOnly && schedulingPromiseNote && (
                               <p className="text-xs text-[var(--text-muted)] mt-1 leading-relaxed">
                                 ⏱ {schedulingPromiseNote}
                               </p>
@@ -2281,7 +2297,10 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
                               </p>
                             ) : schedulingConfig && Object.values(schedulingConfig.slotsByDate).some(slots => slots.length > 0) ? (
                               <>
-                                <CheckoutScheduleCalendar
+                                {dateOnly ? <SchedulingFields dateOnly slotsByDate={schedulingConfig.slotsByDate}
+                                  selection={scheduledFor && selectedSlot ? { scheduledFor, selectedSlot } : null}
+                                  onChange={intent => { setScheduledFor(intent.scheduledFor); setSelectedSlot(intent.selectedSlot); setIsScheduled(true); }} />
+                                  : <CheckoutScheduleCalendar
                                   slotsByDate={schedulingConfig.slotsByDate}
                                   selectedDate={scheduledFor}
                                   selectedSlot={selectedSlot}
@@ -2291,10 +2310,10 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
                                     setSelectedSlot(null);
                                   }}
                                   onSlotChange={setSelectedSlot}
-                                />
+                                />}
                                 {slotMissing && (
                                   <p className="text-xs text-amber-600">
-                                    {t("selectDateAndSlot")}
+                                    {t(dateOnly ? "deliveryChooseDay" : "selectDateAndSlot")}
                                   </p>
                                 )}
                               </>

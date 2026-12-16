@@ -450,7 +450,7 @@ export function SiteHeader({
         time={restaurant.batchFulfillmentEnabled
           ? headerBatch.isError ? (locale === "fr" ? "Disponibilités indisponibles" : locale === "he" ? "פרטי הזמינות אינם זמינים" : "Availability unavailable")
             : currentBatch?.enabled ? `${t("preOrder")} · ${formatBatchStatusInline(currentBatch, locale, t("opensAt"))}` : t("preOrder")
-          : rules.canChooseTime && stored?.schedulingIntent && !preview ? `${formatDateLabel(stored.schedulingIntent.scheduledFor, locale)} · ${stored.schedulingIntent.selectedSlot.start}` : undefined}
+          : rules.canChooseTime && stored?.schedulingIntent && !preview ? [formatDateLabel(stored.schedulingIntent.scheduledFor, locale), selection.orderType === "delivery" && config?.checkoutConfig?.delivery?.date_only ? undefined : stored.schedulingIntent.selectedSlot.start].filter(Boolean).join(" · ") : undefined}
         onLocation={orderingAvailable && rules.canChooseOnMenu && rules.canChooseLocation ? openFulfillment : undefined}
         onInfo={() => setInfoOpen(true)}
       />

@@ -362,12 +362,13 @@ export function OrderExperience({
     ? websiteSelection?.schedulingIntent ?? null
     : browsingWithoutService ? null : localSchedulingIntent;
   const deliveryAvailability = useDeliveryAvailability(restaurantId, websiteSelection?.address ?? "", websiteSelection?.addressSelection, fulfillmentItems, (isWebsiteOrder && !isPreview) && orderType === "delivery");
+  const dateOnly = orderType === "delivery" && restaurant.websiteConfig?.checkoutConfig?.delivery?.date_only === true;
   const routeCalendar = orderType === "delivery" ? deliveryAvailability.data?.schedule : undefined;
-  const schedulingIntent = routeCalendar ? resolveDeliverySelection(routeCalendar, storedSchedulingIntent) : rules.canChooseTime ? storedSchedulingIntent : null;
+  const schedulingIntent = routeCalendar ? resolveDeliverySelection(routeCalendar, storedSchedulingIntent, dateOnly) : rules.canChooseTime ? storedSchedulingIntent : null;
   const [scheduleAdjusted, setScheduleAdjusted] = useState(false);
   const cartSchedule = useSchedulingConfig(restaurant, orderType, fulfillmentItems, (isWebsiteOrder && !isPreview) && lines.length > 0);
   // Cart promises come from the same item/quantity-aware resolver as checkout.
-  const firstCartSlot = !routeCalendar && cartSchedule.data?.enabled && !cartSchedule.isFetching && !cartSchedule.isError ? resolveSchedulingSelection(cartSchedule.data.slotsByDate) : null;
+  const firstCartSlot = !dateOnly && !routeCalendar && cartSchedule.data?.enabled && !cartSchedule.isFetching && !cartSchedule.isError ? resolveSchedulingSelection(cartSchedule.data.slotsByDate) : null;
   const cartLeadSummary = firstCartSlot ? {
     headline: `${t("preparationFirstSlot")} ${formatDateLabel(firstCartSlot.scheduledFor, locale)} · ${firstCartSlot.selectedSlot.start} – ${firstCartSlot.selectedSlot.end}`,
     detail: cartSchedule.data?.constrainedBy?.name,
@@ -375,12 +376,12 @@ export function OrderExperience({
   const earlierCartSlot = firstCartSlot && storedSchedulingIntent && `${firstCartSlot.scheduledFor} ${firstCartSlot.selectedSlot.start}` < `${storedSchedulingIntent.scheduledFor} ${storedSchedulingIntent.selectedSlot.start}` ? firstCartSlot : null;
   useEffect(() => {
     if ((choosingService || routeCalendar || !storedSchedulingIntent || !cartSchedule.data || cartSchedule.isFetching || cartSchedule.isError || !isWebsiteOrder || isPreview)) return;
-    const next = cartSchedule.data.enabled ? resolveSchedulingSelection(cartSchedule.data.slotsByDate, storedSchedulingIntent) : null;
+    const next = cartSchedule.data.enabled ? resolveSchedulingSelection(cartSchedule.data.slotsByDate, storedSchedulingIntent, dateOnly) : null;
     if (JSON.stringify(next) === JSON.stringify(storedSchedulingIntent)) return;
     setSchedulingIntent(next);
     setScheduleAdjusted(true);
     if (orderType !== "dine_in") selectWebsiteOrder(restaurantId, { ...websiteSelection, orderType, schedulingIntent: next });
-  }, [choosingService, routeCalendar, cartSchedule.data, cartSchedule.isFetching, cartSchedule.isError, storedSchedulingIntent, isWebsiteOrder, isPreview, orderType, restaurantId, selectWebsiteOrder, websiteSelection]);
+  }, [choosingService, dateOnly, routeCalendar, cartSchedule.data, cartSchedule.isFetching, cartSchedule.isError, storedSchedulingIntent, isWebsiteOrder, isPreview, orderType, restaurantId, selectWebsiteOrder, websiteSelection]);
 
   useEffect(() => {
     if ((serviceFirst || !isWebsiteOrder || isPreview) || !websiteOrderingOpen || entryPrompted.current === restaurantId) return;
@@ -1390,7 +1391,7 @@ export function OrderExperience({
     } : undefined,
   };
   const scheduledDate = schedulingIntent ? formatDateLabel(schedulingIntent.scheduledFor, locale) : undefined;
-  const scheduledTime = schedulingIntent && routeCalendar && deliveryModeForDate(routeCalendar, schedulingIntent.scheduledFor) === "restaurant"
+  const scheduledTime = dateOnly ? undefined : schedulingIntent && routeCalendar && deliveryModeForDate(routeCalendar, schedulingIntent.scheduledFor) === "restaurant"
     ? t("deliverySlotPending") : schedulingIntent?.selectedSlot.start;
   const scheduledLabel = scheduledDate ? [scheduledDate, scheduledTime].filter(Boolean).join(" · ") : undefined;
   const preorder = websiteDesign.preorderReminder && storedSchedulingIntent ? scheduledLabel : undefined;
@@ -1626,7 +1627,7 @@ export function OrderExperience({
         batchConfig={batchConfig}
         schedulingLabel={
           schedulingIntent
-            ? `${formatDateLabel(schedulingIntent.scheduledFor)} · ${schedulingIntent.selectedSlot.start}`
+            ? scheduledLabel
             : undefined
         }
         batchInlineStatus={batchInlineStatus}

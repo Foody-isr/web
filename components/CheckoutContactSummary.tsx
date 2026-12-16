@@ -38,6 +38,7 @@ export function CheckoutContactSummary({
         const value = values[field.id];
         if (
           !field.enabled ||
+          (field.id === "customer_email" && field.kind === "builtin") ||
           field.type === "checkbox" ||
           primaryFields.has(field.id) ||
           !evaluateVisibility(field.visible_when, values) ||

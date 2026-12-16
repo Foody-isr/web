@@ -99,6 +99,7 @@ export function OrderDetailsModal({
   }, [open, website, anchor]);
   const [view, setView] = useState<ModalView>("main");
   const [localOrderType, setLocalOrderType] = useState<OrderType>(initialOrderType);
+  const dateOnly = localOrderType === "delivery" && restaurant.websiteConfig?.checkoutConfig?.delivery?.date_only === true;
   const [when, setWhen] = useState<"now" | "schedule">(
     initialSchedulingIntent ? "schedule" : "now"
   );
@@ -173,9 +174,9 @@ export function OrderDetailsModal({
       .then((cfg) => {
         if (!active) return;
         setSchedulingConfig(cfg);
-        if (restaurant.preordersOnly || !cfg.immediateAvailable) setWhen("schedule");
+        if (dateOnly || restaurant.preordersOnly || !cfg.immediateAvailable) setWhen("schedule");
         // Keep a previous choice only while the server still offers it for this cart/service.
-        const intent = resolveSchedulingSelection(cfg.slotsByDate, scheduledFor && selectedSlot ? { scheduledFor, selectedSlot } : null);
+        const intent = resolveSchedulingSelection(cfg.slotsByDate, scheduledFor && selectedSlot ? { scheduledFor, selectedSlot } : null, dateOnly);
         setScheduledFor(intent?.scheduledFor ?? null);
         setSelectedSlot(intent?.selectedSlot ?? null);
       })
@@ -184,7 +185,7 @@ export function OrderDetailsModal({
     return () => { active = false; };
   // cartItemsKey deliberately represents the cart instead of the array identity.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, restaurant.id, restaurant.schedulingEnabled, restaurant.schedulingMaxDaysAhead, localOrderType, cartItemsKey, retryRequest]);
+  }, [open, restaurant.id, restaurant.schedulingEnabled, restaurant.schedulingMaxDaysAhead, dateOnly, localOrderType, cartItemsKey, retryRequest]);
 
   const isBatchMode = !!restaurant.batchFulfillmentEnabled && (localOrderType === "pickup" || localOrderType === "delivery");
   const showSchedulingOption = !isBatchMode && (localOrderType === "pickup" || localOrderType === "delivery") && !!restaurant.schedulingEnabled;
@@ -219,7 +220,7 @@ export function OrderDetailsModal({
     cartLineSaleModes.every((m) => m === "standalone" || (m === "surplus" && orderingClosed));
   const requiresCalendar = requiresPreorderCalendar(restaurant, localOrderType);
   const cartIsImmediate = !requiresCalendar && (batchConfig?.immediateAvailable === true || legacyImmediateCart);
-  const immediateUnavailable = showSchedulingOption && (requiresCalendar || schedulingConfig?.immediateAvailable === false);
+  const immediateUnavailable = showSchedulingOption && (dateOnly || requiresCalendar || schedulingConfig?.immediateAvailable === false);
 
   const handleOrderTypeChange = (type: OrderType) => {
     setLocalOrderType(type);
@@ -289,16 +290,16 @@ export function OrderDetailsModal({
       </div>}
       <div className="website-schedule-heading">
         {!compact && onChangeLocation && <button type="button" className="website-scheduling-location" onClick={onChangeLocation}>{localOrderType === "pickup" ? websiteCopy.pickupAt : websiteCopy.deliveryTo} {localOrderType === "delivery" ? websiteAddress : restaurant.address || restaurant.name}<span aria-hidden="true">✎</span></button>}
-        <h2 id="website-schedule-title">{compact ? localOrderType === "delivery" ? websiteCopy.deliveryTime : websiteCopy.pickupTime : websiteCopy.schedule}</h2>
+        <h2 id="website-schedule-title">{dateOnly ? t("deliveryChooseDay") : compact ? localOrderType === "delivery" ? websiteCopy.deliveryTime : websiteCopy.pickupTime : websiteCopy.schedule}</h2>
         {compact ? <button type="button" className="website-schedule-close" aria-label={websiteCopy.close} onClick={onClose}>×</button> :
           <p>{localOrderType === "delivery" && restaurant.minimumOrderDelivery ? t("minimumOrderInfo") + " " + money(restaurant.minimumOrderDelivery) : websiteCopy.noMinimum}</p>}
       </div>
       <div className="website-schedule-options">
-        {configurationError ? <p role="alert">{websiteCopy.scheduleError} <button className="underline" onClick={() => setRetryRequest(value => value + 1)}>{websiteCopy.retry}</button></p> : waiting ? <p role="status">{t("loading")}</p> : isBatchMode && !cartIsImmediate ? eligibleBatchDays.length ? eligibleBatchDays.map(day => <label key={day.date}><input type="radio" name="website-day" checked={batchDay === day.date} onChange={() => setBatchDay(day.date)} /><span>{formatWeekday(day.date, locale)} · {formatDateLabel(day.date, locale)}<small>{batchWindowFor(day, localOrderType)?.start} – {batchWindowFor(day, localOrderType)?.end}</small></span></label>) : <p>{t("noFulfillmentDays")}</p> : <>
+        {configurationError ? <p role="alert">{websiteCopy.scheduleError} <button className="underline" onClick={() => setRetryRequest(value => value + 1)}>{websiteCopy.retry}</button></p> : waiting ? <p role="status">{t("loading")}</p> : isBatchMode && !cartIsImmediate ? eligibleBatchDays.length ? eligibleBatchDays.map(day => <label key={day.date}><input type="radio" name="website-day" checked={batchDay === day.date} onChange={() => setBatchDay(day.date)} /><span>{formatWeekday(day.date, locale)} · {formatDateLabel(day.date, locale)}{!dateOnly && <small>{batchWindowFor(day, localOrderType)?.start} – {batchWindowFor(day, localOrderType)?.end}</small>}</span></label>) : <p>{t("noFulfillmentDays")}</p> : <>
           {canOrderNow && <label><input type="radio" name="website-time" checked={when === "now"} onChange={() => setWhen("now")} /><span>{websiteCopy.asap}</span></label>}
           {availableDates.length > 0 && <>
-            {(!compact || canOrderNow || when !== "schedule") && <label><input type="radio" name="website-time" checked={when === "schedule"} onChange={() => setWhen("schedule")} /><span>{t("chooseATime")}</span></label>}
-            {when === "schedule" && <SchedulingFields slotsByDate={schedulingConfig!.slotsByDate} selection={scheduledFor && selectedSlot ? { scheduledFor, selectedSlot } : null} list={websiteDesign?.fulfillmentPanels} onChange={value => { setScheduledFor(value.scheduledFor); setSelectedSlot(value.selectedSlot); }} />}
+            {(!compact || canOrderNow || when !== "schedule") && <label><input type="radio" name="website-time" checked={when === "schedule"} onChange={() => setWhen("schedule")} /><span>{t(dateOnly ? "deliveryChooseDay" : "chooseATime")}</span></label>}
+            {when === "schedule" && <SchedulingFields dateOnly={dateOnly} slotsByDate={schedulingConfig!.slotsByDate} selection={scheduledFor && selectedSlot ? { scheduledFor, selectedSlot } : null} list={websiteDesign?.fulfillmentPanels} onChange={value => { setScheduledFor(value.scheduledFor); setSelectedSlot(value.selectedSlot); }} />}
           </>}
           {!canOrderNow && availableDates.length === 0 && <p>{websiteCopy.noTimes}</p>}
         </>}
@@ -454,7 +455,7 @@ export function OrderDetailsModal({
                                 </p>
                                 {window && (
                                   <p className="text-sm text-[var(--text-muted)]">
-                                    {localOrderType === "delivery" ? t("deliveryWindow") : t("pickupWindow")}: {window.start} – {window.end}
+                                    {!dateOnly && <>{localOrderType === "delivery" ? t("deliveryWindow") : t("pickupWindow")}: {window.start} – {window.end}</>}
                                   </p>
                                 )}
                               </div>
@@ -543,8 +544,8 @@ export function OrderDetailsModal({
                           <p className="font-semibold text-[var(--text)]">{t("schedule")}</p>
                           <p className="text-sm text-[var(--text-muted)]">
                             {when === "schedule" && scheduledFor && selectedSlot
-                              ? `${formatDateLabel(scheduledFor)} · ${selectedSlot.start} – ${selectedSlot.end}`
-                              : t("chooseATime")}
+                              ? dateOnly ? formatDateLabel(scheduledFor,locale) : `${formatDateLabel(scheduledFor)} · ${selectedSlot.start} – ${selectedSlot.end}`
+                              : t(dateOnly ? "deliveryChooseDay" : "chooseATime")}
                           </p>
                         </div>
                         <svg className="w-4 h-4 text-[var(--text-muted)]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -637,7 +638,7 @@ export function OrderDetailsModal({
                     </div>
 
                     {/* Time dropdown */}
-                    <div className="flex-1">
+                    {!dateOnly && <div className="flex-1">
                       <label className="block text-xs font-semibold text-[var(--text-muted)] mb-2 uppercase tracking-wide">
                         {t("time")}
                       </label>
@@ -661,7 +662,7 @@ export function OrderDetailsModal({
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
                         </svg>
                       </div>
-                    </div>
+                    </div>}
                   </div>
                 )}
 

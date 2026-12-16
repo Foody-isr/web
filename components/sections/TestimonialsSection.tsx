@@ -68,7 +68,7 @@ export function TestimonialsSection({ section }: SectionProps) {
               key={i}
               className="shrink-0 w-[300px] md:w-[360px] snap-start bg-[var(--surface)] rounded-xl p-6 flex flex-col gap-3"
             >
-              <div className="flex gap-1">
+              {review.rating > 0 && <div className="flex gap-1">
                 {Array.from({ length: 5 }).map((_, starIdx) => (
                   <span
                     key={starIdx}
@@ -81,7 +81,7 @@ export function TestimonialsSection({ section }: SectionProps) {
                     ★
                   </span>
                 ))}
-              </div>
+              </div>}
               <p className="text-[var(--text)] text-sm leading-relaxed line-clamp-4">
                 {review.text}
               </p>
@@ -201,11 +201,11 @@ function ReviewCarousel({
               aria-hidden={i !== active}
               className="w-full shrink-0 text-center space-y-8 px-4"
             >
-              <blockquote className="max-w-4xl mx-auto text-xl md:text-2xl leading-relaxed italic">
+              <blockquote className="max-w-3xl mx-auto text-xl md:text-2xl leading-relaxed italic text-pretty [overflow-wrap:anywhere]">
                 {review.text}
               </blockquote>
               <figcaption
-                className="text-lg font-semibold"
+                className="text-lg font-semibold break-words"
                 style={{ color: "var(--site-link, var(--brand))" }}
               >
                 {review.name}

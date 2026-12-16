@@ -1,6 +1,7 @@
 "use client";
 
 import { useI18n } from "@/lib/i18n";
+import { deliveryDetailLabel } from "@/lib/checkout-fields";
 import type { CheckoutConfig } from "@/lib/types";
 
 /**
@@ -88,10 +89,13 @@ export function CustomerInfoCard({
     .filter(Boolean)
     .join(", ");
 
+  const floorLabel = deliveryDetailLabel(checkoutConfig?.delivery, "delivery_floor", locale, t("floor"));
+  const aptLabel = deliveryDetailLabel(checkoutConfig?.delivery, "delivery_apt", locale, t("apartment"));
+  const codeLabel = deliveryDetailLabel(checkoutConfig?.delivery, "delivery_entry_code", locale, t("buildingCode"));
   const unit = [
-    address?.floor?.trim() ? `${t("floor")} ${address.floor.trim()}` : "",
-    address?.apt?.trim() ? `${t("apartment")} ${address.apt.trim()}` : "",
-    address?.entryCode?.trim() ? `${t("buildingCode")} ${address.entryCode.trim()}` : "",
+    floorLabel && address?.floor?.trim() ? `${floorLabel} ${address.floor.trim()}` : "",
+    aptLabel && address?.apt?.trim() ? `${aptLabel} ${address.apt.trim()}` : "",
+    codeLabel && address?.entryCode?.trim() ? `${codeLabel} ${address.entryCode.trim()}` : "",
   ]
     .filter(Boolean)
     .join(", ");

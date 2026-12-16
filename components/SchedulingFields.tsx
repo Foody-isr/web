@@ -2,7 +2,7 @@
 
 import { useI18n } from "@/lib/i18n";
 import { useId } from "react";
-import { formatDateLabel, formatWeekday, resolveSchedulingSelection, type SchedulingSelection } from "@/lib/scheduling";
+import { formatDateLabel, formatLongDateLabel, formatWeekday, resolveSchedulingSelection, type SchedulingSelection } from "@/lib/scheduling";
 import type { SchedulingTimeSlot } from "@/lib/types";
 
 /** Shared accessible date and slot controls for storefront fulfillment dialogs. */
@@ -46,7 +46,7 @@ export function SchedulingFields({ slotsByDate, selection, onChange, disabled = 
     </div>
   );
   return <div className="website-schedule-selects">
-    <label>{t("date")}<select aria-label={t("date")} disabled={disabled} value={selection?.scheduledFor ?? ""} onChange={event => selectDate(event.target.value)}>{!selection && <option value="" disabled>{t("chooseATime")}</option>}{dates.map(date => <option key={date} value={date}>{formatWeekday(date, locale)} · {formatDateLabel(date, locale)}</option>)}</select></label>
+    <label>{t("date")}<select aria-label={t("date")} disabled={disabled} value={selection?.scheduledFor ?? ""} onChange={event => selectDate(event.target.value)}>{!selection && <option value="" disabled>{t(dateOnly ? "deliveryChooseDay" : "chooseATime")}</option>}{dates.map(date => <option key={date} value={date}>{dateOnly ? formatLongDateLabel(date, locale) : `${formatWeekday(date, locale)} · ${formatDateLabel(date, locale)}`}</option>)}</select></label>
     {!dateOnly && <label>{t("time")}<select aria-label={t("time")} disabled={disabled || !selection} value={selection?.selectedSlot.start ?? ""} onChange={event => {
       const slot = slots.find(value => value.start === event.target.value);
       if (selection && slot) onChange({ scheduledFor: selection.scheduledFor, selectedSlot: slot });

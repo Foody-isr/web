@@ -6,7 +6,8 @@ import { CustomerSocialSignIn } from "@/components/CustomerSocialSignIn";
 import { useI18n } from "@/lib/i18n";
 
 /** Collects credentials inline; only the checkout's Pay action submits them. */
-export function CheckoutAccountEnrollment({ email, password, enabled, onEmailChange, onPasswordChange, onEnabledChange, onSignedIn, disabled, error }: {
+export function CheckoutAccountEnrollment({ contactEmail, email, password, enabled, onEmailChange, onPasswordChange, onEnabledChange, onSignedIn, disabled, error }: {
+  contactEmail?: boolean;
   email: string; password: string; enabled: boolean;
   onEmailChange: (email: string) => void; onPasswordChange: (password: string) => void;
   onEnabledChange: (enabled: boolean) => void; onSignedIn: () => void;
@@ -14,16 +15,17 @@ export function CheckoutAccountEnrollment({ email, password, enabled, onEmailCha
 }) {
   const { t } = useI18n();
   const id = useId();
+  const passwordRef = useRef<HTMLInputElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
   const emailChoiceRef = useRef<HTMLButtonElement>(null);
   const emailWasOpen = useRef(enabled);
   const [showPassword, setShowPassword] = useState(false);
   const inputClass = "commerce-contact-control";
   useEffect(() => {
-    if (enabled) emailRef.current?.focus();
+    if (enabled) (contactEmail ? passwordRef : emailRef).current?.focus();
     else if (emailWasOpen.current) emailChoiceRef.current?.focus();
     emailWasOpen.current = enabled;
-  }, [enabled]);
+  }, [contactEmail, enabled]);
   return <section aria-label={t("checkoutAccountCreate")} data-checkout-account className="space-y-5 border-t border-[var(--divider)] pt-6">
     <div>
       <h2 className="text-lg font-semibold text-[var(--checkout-heading,var(--text))]">{t("checkoutAccountCreate")}</h2>
@@ -32,14 +34,14 @@ export function CheckoutAccountEnrollment({ email, password, enabled, onEmailCha
     <div className="w-full max-w-[400px] space-y-3">
       <div inert={disabled || undefined}><CustomerSocialSignIn onSignedIn={onSignedIn} useFoodyButtons /></div>
       {enabled ? <fieldset disabled={disabled} className="min-w-0 space-y-4">
-        <div>
+        {!contactEmail && <div>
           <label htmlFor={`${id}-email`} className="mb-2 block text-sm font-medium">{t("email")}</label>
           <input id={`${id}-email`} ref={emailRef} form="checkout-details" name="checkout-account-email" type="email" autoComplete="email" autoCapitalize="none" spellCheck={false} required maxLength={320} value={email} onChange={event => onEmailChange(event.target.value)} placeholder={t("accountEmailPlaceholder")} className={inputClass} />
-        </div>
+        </div>}
         <div>
           <label htmlFor={`${id}-password`} className="mb-2 block text-sm font-medium">{t("accountPassword")}</label>
           <div className="relative">
-            <input id={`${id}-password`} form="checkout-details" name="checkout-account-password" type={showPassword ? "text" : "password"} autoComplete="new-password" minLength={15} maxLength={128} required value={password} onChange={event => onPasswordChange(event.target.value)} aria-describedby={`${id}-password-help`} className={`${inputClass} !pe-12`} />
+            <input ref={passwordRef} id={`${id}-password`} form="checkout-details" name="checkout-account-password" type={showPassword ? "text" : "password"} autoComplete="new-password" minLength={15} maxLength={128} required value={password} onChange={event => onPasswordChange(event.target.value)} aria-describedby={`${id}-password-help`} className={`${inputClass} !pe-12`} />
             <button type="button" aria-label={t(showPassword ? "accountHidePassword" : "accountShowPassword")} aria-pressed={showPassword} onClick={() => setShowPassword(value => !value)} className="absolute inset-y-0 end-0 flex w-12 items-center justify-center focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--brand)]">{showPassword ? <EyeSlashIcon aria-hidden="true" className="h-5 w-5" /> : <EyeIcon aria-hidden="true" className="h-5 w-5" />}</button>
           </div>
           <p id={`${id}-password-help`} className="mt-2 text-xs leading-relaxed text-[var(--text-muted)]">{t("accountPasswordHint")}</p>
