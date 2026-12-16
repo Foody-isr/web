@@ -48,7 +48,9 @@ function PreviewContent() {
     total: sampleLines.reduce((sum, line) => sum + lineTotal(line), 0),
     items: sampleLines.map(line => ({ id: line.id, menuItemId: line.item.id,
       name: line.item.name, quantity: line.quantity, total: lineTotal(line), details: [] })),
-    currency: "ILS",
+    currency: restaurant?.currency ?? "ILS",
+    createdAt: "2026-12-16T11:00:00Z",
+    scheduledFor: "2026-12-18",
     orderType,
     orderStatus: "accepted",
     paymentStatus: "paid",
@@ -86,6 +88,7 @@ function PreviewContent() {
 
   return (
     <ConfirmationPageClient
+      restaurantTimezone={restaurant?.timezone}
       key={locale + orderType + JSON.stringify(mockDelivery)}
       order={{ ...mockOrder, currency: restaurant?.currency ?? "ILS", delivery: orderType === "delivery" ? mockDelivery : null }}
       orderId={mockOrderId}

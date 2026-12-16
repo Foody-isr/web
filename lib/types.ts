@@ -475,6 +475,7 @@ export type DeliveryCalendar = {
   lead_time_minutes: number;
 };
 export type OrderResponse = {
+  createdAt?: string;
   updatedAt?: string;
   directCard?: boolean;
   paymentWallet?: VerifoneWallet;
@@ -1097,6 +1098,7 @@ export type CheckoutFieldConfig = {
 export type CheckoutFormConfig = {
   require_auth: boolean;
   address_autocomplete?: boolean;
+  date_only?: boolean;
   fields: CheckoutFieldConfig[];
 };
 
@@ -1156,6 +1158,7 @@ export type ConfirmationDeliveryConfig = {
 };
 
 export type ConfirmationConfig = {
+  show_order_date?: boolean;
   title?: Record<string, string>;
   subtitle?: Record<string, string>;
   actions?: ConfirmationAction[];

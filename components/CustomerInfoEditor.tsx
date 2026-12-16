@@ -6,6 +6,7 @@ import type { DeliveryAddressSuggestion } from "@/services/api";
 import { useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import { fetchOrder, updateGuestOrderDetails, type GuestDetailsInput } from "@/services/api";
+import { deliveryDetailLabel } from "@/lib/checkout-fields";
 import type { CheckoutConfig, OrderResponse } from "@/lib/types";
 
 /**
@@ -87,6 +88,9 @@ export function CustomerInfoEditor({
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
+  const floorLabel = deliveryDetailLabel(checkoutConfig?.delivery, "delivery_floor", locale, t("floor"));
+  const aptLabel = deliveryDetailLabel(checkoutConfig?.delivery, "delivery_apt", locale, t("apartment"));
+  const codeLabel = deliveryDetailLabel(checkoutConfig?.delivery, "delivery_entry_code", locale, t("buildingCode"));
   const isDelivery = order.orderType === "delivery";
   const customIds = Object.keys(order.customFields ?? {});
 
@@ -180,10 +184,10 @@ export function CustomerInfoEditor({
               onSelect={suggestion => { setAddressSelection(suggestion); setForm(f => ({ ...f, delivery_address: suggestion.address, delivery_city: suggestion.city })); }} />
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <Input label={t("floor")} value={form.delivery_floor} onChange={set("delivery_floor")} />
-            <Input label={t("apartment")} value={form.delivery_apt} onChange={set("delivery_apt")} />
+            {floorLabel && <Input label={floorLabel} value={form.delivery_floor} onChange={set("delivery_floor")} />}
+            {aptLabel && <Input label={aptLabel} value={form.delivery_apt} onChange={set("delivery_apt")} />}
           </div>
-          <Input label={t("buildingCode")} value={form.delivery_entry_code} onChange={set("delivery_entry_code")} />
+          {codeLabel && <Input label={codeLabel} value={form.delivery_entry_code} onChange={set("delivery_entry_code")} />}
           {autocomplete.isError && <button type="button" className="underline" onClick={() => void autocomplete.refetch()}>{t('tryAgain')}</button>}
           <Input label={t("deliveryNotes")} value={form.delivery_notes} onChange={set("delivery_notes")} />
         </>

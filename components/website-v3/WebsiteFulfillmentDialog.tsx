@@ -115,12 +115,14 @@ export function WebsiteFulfillmentDialog({
   const [scheduleRequested, setScheduleRequested] = useState(!!selection.schedulingIntent);
   const schedule = useSchedulingConfig(restaurant, type, cartItems, open && rules.canChooseTime);
   const delivery = useDeliveryAvailability(String(restaurant.id), address, addressSelection, cartItems, open && !showAccountChoice && type === "delivery" && !autocomplete.isPending && (!autocomplete.data?.enabled || !!addressSelection));
+  const dateOnly = type === "delivery" && restaurant.websiteConfig?.checkoutConfig?.delivery?.date_only === true;
   const routeCalendar = type === "delivery" ? delivery.data?.schedule : undefined;
-  const routeIntent = routeCalendar ? resolveDeliverySelection(routeCalendar, requestedIntent) : null;
+  const routeIntent = routeCalendar ? resolveDeliverySelection(routeCalendar, requestedIntent, dateOnly) : null;
   const immediateOpen = checkRestaurantAvailability(restaurant, type).isOpen;
-  const scheduleRequired = !!restaurant.preordersOnly || !immediateOpen || schedule.data?.immediateAvailable === false;
+  const scheduleRequired = dateOnly || !!restaurant.preordersOnly || !immediateOpen || schedule.data?.immediateAvailable === false;
   const scheduled = scheduleRequired || scheduleRequested;
-  const intent = schedule.data ? resolveSchedulingSelection(schedule.data.slotsByDate, requestedIntent) : null;
+  const intent = schedule.data ? resolveSchedulingSelection(schedule.data.slotsByDate, requestedIntent, dateOnly) : null;
+  const canSelectDay = dateOnly && schedule.data?.enabled && Object.values(schedule.data.slotsByDate).some(slots => slots.length > 0);
   const timingReady = routeCalendar ? !!routeIntent : !rules.canChooseTime || (!schedule.isPending && !schedule.isFetching && !schedule.isError && schedule.data?.enabled && (scheduled ? !!intent : immediateOpen));
   const paused = !!restaurant.rushMode || !!restaurant.ordersPaused;
   const orderingWasAvailable = useRef(false);
@@ -278,7 +280,7 @@ export function WebsiteFulfillmentDialog({
           items: cartItems,
         });
         if (generation.current !== request) return;
-        if (result.schedule && !resolveDeliverySelection(result.schedule, requestedIntent)) {setError(copy.noTimes);return;}
+        if (result.schedule && !resolveDeliverySelection(result.schedule, requestedIntent, dateOnly)) {setError(copy.noTimes);return;}
         if (!result.resolved || !result.deliverable) {
           setError(result.resolved ? copy.outside : copy.unresolved);
           return;
@@ -419,20 +421,20 @@ export function WebsiteFulfillmentDialog({
                 )}
             </>
           )}
-          {type === "delivery" && delivery.data && (routeCalendar || delivery.data.offer_pickup || delivery.data.deliverable) && <DeliverySchedulePanel currency={restaurant.currency ?? "ILS"} result={delivery.data} selection={routeIntent} disabled={busy || delivery.isFetching} onChange={setRequestedIntent} list={design.fulfillmentPanels} onPickup={!fixedMode && restaurant.pickupEnabled ? () => {generation.current++;setType("pickup");setRequestedIntent(null);setScheduleRequested(false);setError("");} : undefined} />}
+          {type === "delivery" && delivery.data && (routeCalendar || delivery.data.offer_pickup || delivery.data.deliverable) && <DeliverySchedulePanel dateOnly={dateOnly} currency={restaurant.currency ?? "ILS"} result={delivery.data} selection={routeIntent} disabled={busy || delivery.isFetching} onChange={setRequestedIntent} list={design.fulfillmentPanels} onPickup={!fixedMode && restaurant.pickupEnabled ? () => {generation.current++;setType("pickup");setRequestedIntent(null);setScheduleRequested(false);setError("");} : undefined} />}
           {type === "delivery" && delivery.isFetching && address.trim() && <p role="status">{copy.checking}</p>}
           {type === "delivery" && autocomplete.isError && <p role="alert">{copy.failure} <button type="button" onClick={() => void autocomplete.refetch()}>{copy.retry}</button></p>}
           {type === "delivery" && delivery.isError && <p role="alert">{copy.failure} <button type="button" onClick={() => void delivery.refetch()}>{copy.retry}</button></p>}
           {type === "delivery" && delivery.data && !delivery.data.deliverable && <p role="alert">{delivery.data.resolved ? copy.outside : copy.unresolved}</p>}
           {paused && <p role="status">{t("rushMessage").replace("{name}", restaurant.name)}</p>}
-          {!paused && !searchingAddress && !routeCalendar && rules.canChooseTime && <section className="website-schedule-options" aria-label={t("chooseATime")}>
+          {!paused && !searchingAddress && !routeCalendar && rules.canChooseTime && <section className="website-schedule-options" aria-label={t(dateOnly ? "deliveryChooseDay" : "chooseATime")}>
             {schedule.isError ? <p role="alert">{copy.scheduleError} <button type="button" onClick={() => void schedule.refetch()}>{copy.retry}</button></p> : schedule.isPending || schedule.isFetching ? <p role="status">{copy.loadingTimes}</p> : <>
               {!scheduleRequired && <label><input type="radio" name="entry-time" checked={!scheduled} disabled={busy} onChange={() => setScheduleRequested(false)} /><span>{copy.asap}</span></label>}
-              {intent && <>
-                {scheduleRequired ? <p className="website-schedule-title">{t("chooseATime")}</p> : <label><input type="radio" name="entry-time" checked={scheduled} disabled={busy} onChange={() => setScheduleRequested(true)} /><span>{t("chooseATime")}</span></label>}
-                {scheduled && <SchedulingFields slotsByDate={schedule.data!.slotsByDate} selection={intent} disabled={busy} list={design.fulfillmentPanels} onChange={value => { generation.current++; setRequestedIntent(value); }} />}
+              {(intent || canSelectDay) && <>
+                {scheduleRequired ? <p className="website-schedule-title">{t(dateOnly ? "deliveryChooseDay" : "chooseATime")}</p> : <label><input type="radio" name="entry-time" checked={scheduled} disabled={busy} onChange={() => setScheduleRequested(true)} /><span>{t(dateOnly ? "deliveryChooseDay" : "chooseATime")}</span></label>}
+                {scheduled && <SchedulingFields dateOnly={dateOnly} slotsByDate={schedule.data!.slotsByDate} selection={intent} disabled={busy} list={design.fulfillmentPanels} onChange={value => { generation.current++; setRequestedIntent(value); }} />}
               </>}
-              {!intent && scheduled && <p role="status">{copy.noTimes}</p>}
+              {!intent && !canSelectDay && scheduled && <p role="status">{copy.noTimes}</p>}
             </>}
           </section>}
           {error && (

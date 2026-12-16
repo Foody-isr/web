@@ -1069,6 +1069,7 @@ export async function createOrder(payload: OrderPayload, loyaltyOptions?: {accou
     (data.order.payment_status as PaymentStatus) ?? "unpaid";
   return {
     orderId: String(data.order.id),
+    createdAt: data.order.created_at,
     updatedAt: data.order.updated_at,
     directCard: data.direct_card === true,
     paymentWallet: data.payment_wallet,
@@ -1327,6 +1328,7 @@ export async function updateGuestOrderDetails(
   return {
     ...receiptContact(data.order, token),
     orderId: String(data.order.id),
+    createdAt: data.order.created_at,
     updatedAt: data.order.updated_at,
     deliverySlotPending: data.order.delivery_slot_pending ?? false,
     deliveryEstimate: data.order.delivery_estimate ?? undefined,
@@ -1335,7 +1337,7 @@ export async function updateGuestOrderDetails(
     scheduledWindowStart: data.order.scheduled_pickup_window_start,
     scheduledWindowEnd: data.order.scheduled_pickup_window_end,
     total: data.order.total_amount,
-    currency: CURRENCY_CODE,
+    currency: data.order.currency ?? CURRENCY_CODE,
     orderType: data.order.order_type,
     orderStatus: data.order.order_status ?? data.order.status,
     paymentStatus: data.order.payment_status,
@@ -1386,6 +1388,7 @@ export async function fetchOrder(
   return {
     ...receiptContact(data.order, token),
     orderId: String(data.order.id),
+    createdAt: data.order.created_at,
     updatedAt: data.order.updated_at,
     deliverySlotPending: data.order.delivery_slot_pending ?? false,
     deliveryEstimate: data.order.delivery_estimate ?? undefined,

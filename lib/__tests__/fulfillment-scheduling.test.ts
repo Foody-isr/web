@@ -82,3 +82,27 @@ test("delivery submission omits estimate hours only for the date-only override",
  for(const mode of ['customer','restaurant','automatic'] as const)assert.deepEqual(deliveryWindowForOrder({...base,delivery_mode:mode},selection),selection.selectedSlot);
  assert.deepEqual(deliveryWindowForOrder(undefined,selection),selection.selectedSlot,'pickup keeps its selected window');
 });
+
+test("day-only delivery preserves the chosen day even when its hours change", async () => {
+  const { resolveDeliverySelection, deliveryWindowForOrder } = await import("@/lib/scheduling");
+  const original = { scheduledFor: "2026-12-18", selectedSlot: { start: "15:00", end: "16:00" } };
+  const earlier = { start: "09:00", end: "10:00" };
+  const available = { "2026-12-17": [earlier], "2026-12-18": [earlier] };
+  const calendar = { delivery_mode: "customer" as const, slots_by_date: available, require_prepayment: false, lead_time_minutes: 0 };
+  const selected = { scheduledFor: original.scheduledFor, selectedSlot: earlier };
+  assert.deepEqual(resolveDeliverySelection(calendar, original, true), selected);
+  assert.deepEqual(resolveSchedulingSelection(available, original, true), selected);
+  assert.equal(resolveSchedulingSelection({ "2026-12-17": [earlier] }, original, true), null);
+  assert.equal(deliveryWindowForOrder(calendar, selected, true), undefined);
+  assert.equal(deliveryWindowForOrder(undefined, selected, true), undefined);
+  assert.deepEqual(deliveryWindowForOrder(calendar, selected), earlier);
+});
+
+test("confirmation uses the local weekday, even on the other side of midnight", async () => {
+  const { formatOrderDay } = await import("@/lib/scheduling");
+  const instant = "2026-12-16T23:30:00Z";
+  assert.equal(formatOrderDay(instant, "fr", "Europe/Paris"), "jeudi 17 décembre 2026");
+  assert.match(formatOrderDay(instant, "en", "UTC"), /Wednesday/);
+  assert.equal(formatOrderDay(instant, "fr", "invalid"), "");
+  assert.equal(formatOrderDay(undefined, "fr"), "");
+});

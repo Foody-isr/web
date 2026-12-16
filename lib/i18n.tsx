@@ -815,6 +815,7 @@ const translations: Record<Locale, Record<string, string>> = {
     confirmAndPay: "Confirm & Pay",
     confirmAndOrder: "Confirm Order",
     phoneOptional: "Optional — for receipt only",
+    invalidConfirmationEmail: "Enter a valid email address for your order confirmation.",
     emailOptional: "Optional — we'll email your confirmation",
     dineInDetails: "Your Details",
     // Session bar / dine-in continuity
@@ -2158,6 +2159,7 @@ const translations: Record<Locale, Record<string, string>> = {
     confirmAndPay: "אשר ושלם",
     confirmAndOrder: "אשר הזמנה",
     phoneOptional: "אופציונלי — לקבלה בלבד",
+    invalidConfirmationEmail: "יש להזין כתובת דוא״ל תקינה לאישור ההזמנה.",
     emailOptional: "אופציונלי — נשלח לך אישור במייל",
     dineInDetails: "הפרטים שלך",
     // Session bar / dine-in continuity
@@ -3506,6 +3508,7 @@ const translations: Record<Locale, Record<string, string>> = {
     confirmAndPay: "Confirmer et payer",
     confirmAndOrder: "Confirmer la commande",
     phoneOptional: "Optionnel — pour le reçu uniquement",
+    invalidConfirmationEmail: "Saisissez une adresse e-mail valide pour recevoir la confirmation.",
     emailOptional: "Optionnel — nous enverrons votre confirmation par e-mail",
     dineInDetails: "Vos coordonnées",
     // Session bar / dine-in continuity

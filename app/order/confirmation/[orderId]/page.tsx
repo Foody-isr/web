@@ -62,6 +62,8 @@ export default async function Page(props: GuestOrderPageProps) {
     null;
   let checkoutConfig: import("@/lib/types").CheckoutConfig | null = null;
   let restaurantName = "";
+  let restaurantTimezone: string | undefined;
+  let restaurantCurrency: string | undefined;
   let restaurantPhone: string | undefined;
   let logoUrl: string | undefined;
   let mobileInstallation: MobileExperience["installation"] | undefined;
@@ -77,6 +79,8 @@ export default async function Page(props: GuestOrderPageProps) {
       restaurant.websiteConfig?.checkoutConfig?.confirmation ?? null;
     checkoutConfig = restaurant.websiteConfig?.checkoutConfig ?? null;
     restaurantName = restaurant.name;
+    restaurantTimezone = restaurant.timezone;
+    restaurantCurrency = restaurant.currency;
     restaurantPhone = restaurant.phone;
     logoUrl = restaurant.logoUrl;
     mobileInstallation = readMobileExperience(restaurant.websiteConfig?.navLayout?.mobile_experience)?.installation;
@@ -99,7 +103,8 @@ export default async function Page(props: GuestOrderPageProps) {
         key={`${restaurantId}/${params.orderId}/${token ?? ""}`}
         mobileInstallation={mobileInstallation}
         restaurantSlug={slug}
-        order={order}
+        restaurantTimezone={restaurantTimezone}
+        order={{ ...order, currency: restaurantCurrency || order.currency }}
         orderId={params.orderId}
         restaurantId={restaurantId}
         tableId={tableId}

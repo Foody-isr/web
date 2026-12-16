@@ -16,6 +16,7 @@ interface BuilderState {
   customerFirstName: string;
   customerName: string;
   customerPhone: string;
+  customerEmail?: string;
   deliveryAddress: string;
   deliveryCity: string;
   deliveryFloor: string;
@@ -69,6 +70,7 @@ export default function CheckoutBuilderFields({
     customer_first_name: state.customerFirstName,
     customer_name: state.customerName,
     customer_phone: state.customerPhone,
+    ...(form.fields.some(field => field.kind === "builtin" && field.id === "customer_email") ? {customer_email: state.customerEmail ?? ""} : {}),
     delivery_address: state.deliveryAddress,
     delivery_city: state.deliveryCity,
     delivery_floor: state.deliveryFloor,
@@ -99,7 +101,7 @@ export default function CheckoutBuilderFields({
               locale={locale}
               value={(valuesById[field.id] as string | boolean) ?? (field.type === 'checkbox' ? false : '')}
               onChange={(v) => {
-                if (BUILTIN_FIELD_IDS.has(field.id)) onBuiltinChange(field.id, String(v));
+                if (field.kind === 'builtin' && BUILTIN_FIELD_IDS.has(field.id)) onBuiltinChange(field.id, String(v));
                 else onCustomChange(field.id, v);
               }}
               countrySelect={field.id === 'customer_phone' ? countrySelect : undefined}
@@ -129,6 +131,7 @@ function FieldRow({
   const inputId = useId();
   const label = checkoutFieldLabel(field, locale);
   const placeholder = localisedText(field.placeholder, locale);
+  const confirmationEmail = field.kind === 'builtin' && field.id === 'customer_email';
   const type = field.type ?? (field.kind === 'builtin' ? builtinDefaultType(field.id) : 'text');
 
   // When city options are provided for delivery_city, render a dropdown
@@ -239,7 +242,9 @@ function FieldRow({
         value={String(value ?? '')}
         onChange={(e) => onChange(e.target.value)}
         required={field.required}
-        autoComplete={field.id === 'customer_first_name' ? 'given-name' : field.id === 'delivery_city' ? 'address-level2' : undefined}
+        maxLength={confirmationEmail ? 254 : undefined}
+        pattern={confirmationEmail ? String.raw`[^\s@]+@[^\s@]+\.[^\s@]+` : undefined}
+        autoComplete={confirmationEmail ? 'email' : field.id === 'customer_first_name' ? 'given-name' : field.id === 'delivery_city' ? 'address-level2' : undefined}
         placeholder={placeholder}
         className={checkoutControlClass}
       />
@@ -281,7 +286,8 @@ function contactFieldSpan(fields: CheckoutFieldConfig[], index: number): string 
   return group.includes(fields[partner]?.id) ? 'col-span-2 min-[420px]:col-span-1' : 'col-span-2';
 }
 
-function builtinDefaultType(id: string): 'text' | 'tel' | 'textarea' {
+function builtinDefaultType(id: string): 'text' | 'tel' | 'textarea' | 'email' {
+  if (id === 'customer_email') return 'email';
   if (id === 'customer_phone' || id === 'whatsapp_number') return 'tel';
   if (id === 'delivery_notes' || id === 'pickup_notes') return 'textarea';
   return 'text';

@@ -61,6 +61,7 @@ export const BUILTIN_FIELD_IDS = new Set<string>([
   'customer_first_name',
   'customer_name',
   'customer_phone',
+  'customer_email',
   'delivery_address',
   'delivery_city',
   'delivery_floor',
@@ -115,6 +116,7 @@ export function isFieldHidden(
 const BUILTIN_DEFAULT_LABELS: Record<string, Record<string, string>> = {
   customer_first_name: { en: 'First name',      he: 'שם פרטי',      fr: 'Prénom' },
   customer_name:    { en: 'Full name',         he: 'שם מלא',       fr: 'Nom complet' },
+  customer_email:   { en: 'Confirmation email', he: 'דוא״ל לאישור ההזמנה', fr: 'E-mail de confirmation' },
   customer_phone:   { en: 'Phone number',      he: 'טלפון',        fr: 'Téléphone' },
   delivery_address: { en: 'Delivery address',  he: 'כתובת למשלוח', fr: 'Adresse de livraison' },
   delivery_city:    { en: 'City',              he: 'עיר',          fr: 'Ville' },
@@ -129,4 +131,16 @@ const BUILTIN_DEFAULT_LABELS: Record<string, Record<string, string>> = {
 /** Resolves the published field label and the shared localized builtin fallback. */
 export function checkoutFieldLabel(field: Pick<CheckoutFieldConfig, "id" | "label">, locale: string): string {
   return localisedText(field.label, locale) || localisedText(BUILTIN_DEFAULT_LABELS[field.id], locale) || field.id;
+}
+
+/** Match the fields shown at checkout when reviewing delivery details. */
+export function deliveryDetailLabel(
+  form: CheckoutFormConfig | null | undefined,
+  id: 'delivery_apt' | 'delivery_entry_code' | 'delivery_floor' | 'delivery_notes',
+  locale: string,
+  fallback: string,
+): string | undefined {
+  if (!form) return fallback;
+  const field = form.fields.find(item => item.kind === 'builtin' && item.id === id);
+  return field?.enabled ? checkoutFieldLabel(field, locale) : undefined;
 }

@@ -7,6 +7,7 @@ import { formatLifecycleV2Money } from "@/lib/order-lifecycle-v2";
 import { LoyaltyOrderResult } from "./LoyaltyOrderHistory";
 import { LoyaltyPaymentResume } from "./LoyaltyPaymentResume";
 import { loyaltyCheckoutEnabled,isLoyaltyCheckoutPath } from "@/lib/loyalty-checkout";
+import { formatOrderDay } from "@/lib/scheduling";
 import { OrderDeliveryPromise } from "@/components/OrderDeliveryPromise";
 import { useMobileLoyalty } from "@/components/website-v3/MobileExperience";
 import type { MobileExperience } from "@/lib/mobileExperience";
@@ -82,6 +83,7 @@ type Props = {
   token?: string;
   // Used by the "add to home screen" prompt below. Empty name suppresses it.
   restaurantName?: string;
+  restaurantTimezone?: string;
   logoUrl?: string;
   restaurantPhone?: string;
   preview?: boolean;
@@ -109,6 +111,7 @@ export function ConfirmationPageClient({
   checkoutConfig,
   token,
   restaurantName,
+  restaurantTimezone,
   logoUrl,
   restaurantPhone,
   preview = false,
@@ -155,6 +158,7 @@ export function ConfirmationPageClient({
   const paymentSubtitle = awaitingPayment && !directPaymentPending
     ? t(pageUnavailable && !paymentError ? "orderPaymentPageUnavailable" : "orderPaymentNotConfirmed")
     : undefined;
+  const orderDay = config.show_order_date === false ? "" : formatOrderDay(liveOrder.createdAt, locale, restaurantTimezone);
   const orderMoney = (amount: number) => lifecycleV2 ? lifecycleV2.payment.amounts.currency && lifecycleV2.payment.amounts.minor_unit_exponent !== null ? formatMoney(amount, lifecycleV2.payment.amounts.currency, { decimals: lifecycleV2.payment.amounts.minor_unit_exponent }) : t("lifecycleV2AmountUnknown") : liveOrder.lifecycleV2?.kind === "unavailable" ? t("lifecycleV2AmountUnknown") : formatMoney(amount, order.currency);
 
   const handlePayNow = async () => {
@@ -225,6 +229,7 @@ export function ConfirmationPageClient({
               />
               <p className="commerce-muted mt-3 text-sm">
                 {t("order")} #{orderId}
+                {orderDay && <> · <time dateTime={liveOrder.createdAt}>{orderDay}</time></>}
               </p>
             </div>
           </section>

@@ -1,0 +1,133 @@
+{
+  "files": [
+    {
+      "path": "app/order/checkout/CheckoutFlow.tsx",
+      "baseSha256": "6ee37ee4c49be91959c871ba8f006e1305d8a01a0837c500066af4459fcede16",
+      "sha256": "7831438d6333ef3eb6eae80a01d15dfa21f93aecab21b79f68a41910eaac7204",
+      "features": [
+        "customers-loyalty-program",
+        "orders-events",
+        "orders-internal-sumit-checkout",
+        "stancer-cash-guarantee"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "The public form uses a built-in email and day-only delivery. No changes to the internal checkout procedure, guarantee approval, loyalty rules or event workflow."
+    },
+    {
+      "path": "components/ConfirmationPageClient.tsx",
+      "baseSha256": "348af509c4c135ca8cd8f67d9becc3a08f74c15cbb9a74a8f09feb6d95e97f81",
+      "sha256": "b40beb16c520c307dc7cb3fad703218a442642fb9d14e55f5716518b318cea62",
+      "features": [
+        "customers-loyalty-program",
+        "orders-events"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "Order date and currency display do not affect event actions, loyalty enrollment, reward redemption or membership balances."
+    },
+    {
+      "path": "components/OrderExperience.tsx",
+      "baseSha256": "d1231bcf625f224f92701ec6d1eb55aaba582ed168b12558d4641551e413932a",
+      "sha256": "565216adaabb591d77781c7193ed0be141b284efbf8ed71f486ff7004e07c502",
+      "features": [
+        "combos",
+        "orders-events",
+        "website-navigation"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "Only the delivery date summary and calendar selection change. Menu navigation, combo selection and event pages are unchanged."
+    },
+    {
+      "path": "components/website-v3/SiteHeader.tsx",
+      "baseSha256": "aa42dd8bf676de62414c3f57dfb37c86b529f2db315bb31e0add6b997a26257a",
+      "sha256": "5379d957341ca4e8c29e4fa37828ade34351779d125ff38a86e6626c99859a6e",
+      "features": [
+        "customers-loyalty-program",
+        "website-design",
+        "website-navigation",
+        "website-qr-customize-your-site"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "Only the delivery timing caption follows the published day-only setting. Header design, links, setup and rewards controls are unchanged."
+    },
+    {
+      "path": "components/website-v3/WebsiteFulfillmentDialog.tsx",
+      "baseSha256": "2e547b514df4156407c32817484a3827df536123173fc09069f9547e6ce7b5c2",
+      "sha256": "8e619d1362e6b2958547704b5c4fad9bb8a1f6b335fc3bfae4f4b4de38483ba0",
+      "features": [
+        "website-design",
+        "website-navigation",
+        "website-qr-customize-your-site"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "Delivery time visibility belongs to the order journey. The layout controls, navigation links and website setup steps do not change."
+    },
+    {
+      "path": "lib/checkout-fields.ts",
+      "baseSha256": "830822ff46c24a09630f2d562618fa72ebcb3be177e026f9875d1c65cebc1d2a",
+      "sha256": "83f2ecf43ff26f73bb498c264ed3ba9c08dd9fd5c255f3a119ecfb61aaa3758f",
+      "features": [
+        "shared-runtime"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "These shared helper changes are covered in guest-ordering and website-journey. There is no additional runtime configuration step for the operator."
+    },
+    {
+      "path": "lib/i18n.tsx",
+      "baseSha256": "a9bb5c9e3156c5bd287a3513e333b65cc434afce441e0a84b5a7fb04febe1a89",
+      "sha256": "58bf95222b9b5eadeaa3482e73b953243dbdd59cbe699ed949cb958b31153051",
+      "features": [
+        "customers-loyalty-program",
+        "guest-catering",
+        "menu-product-photos",
+        "menu-variants-and-sizes",
+        "orders-internal-sumit-checkout",
+        "payments-how-payments-work",
+        "stancer-cash-guarantee"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "Only the invalid confirmation address message is added. Existing strings for catalog, catering, loyalty and payment procedures are unchanged."
+    },
+    {
+      "path": "lib/scheduling.ts",
+      "baseSha256": "2f519a166004e019f5ee26e35523e83e83e0740eb8f9ce68bd9395169d75f5e0",
+      "sha256": "2d92faf495fd6b7715d01e1368ed0096e5a7e32804d442d0823f0e4656b81488",
+      "features": [
+        "shared-runtime"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "Date selection and localized day formatting are covered by the checkout and guest tracking guides. Shared runtime setup and dependencies are unchanged."
+    },
+    {
+      "path": "lib/types.ts",
+      "baseSha256": "2f545fef40bb8e33c20aeacf4d08ba73599d0467f3e8d3f83dc6529da06e0ee2",
+      "sha256": "72656b2937002c99bbeac9adf3f2317afa9329cd6c16bfc6cb26903b5edd9885",
+      "features": [
+        "combos",
+        "customers-loyalty-program",
+        "menu-product-photos",
+        "menu-variants-and-sizes",
+        "orders-events",
+        "stancer-cash-guarantee"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "Only website confirmation dates and a delivery form flag were added. Menu, loyalty, event and payment data models remain unchanged."
+    },
+    {
+      "path": "services/api.ts",
+      "baseSha256": "b5eeb514ed2fb836038e6a6274c2a86d853b1c6e89d24731e5141ffab256771e",
+      "sha256": "15b2952a15db329a90bd8a7eccd67012ff7f6879018ca82de307111cb8e9c237",
+      "features": [
+        "combos",
+        "customers-loyalty-program",
+        "guest-catering",
+        "guest-ordering-assistant",
+        "menu-product-photos",
+        "orders-events",
+        "orders-internal-sumit-checkout",
+        "stancer-cash-guarantee"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "Guest order responses now carry creation time and retain the currency. Existing catalog, assistant, catering, internal checkout, payment, event and reward endpoints are unchanged."
+    }
+  ]
+}

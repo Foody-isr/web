@@ -5,7 +5,11 @@ export type SchedulingSelection = { scheduledFor: string; selectedSlot: Scheduli
 
 /** Retains a valid selection or finds the next offered slot, never moving a
  * customer's requested collection earlier when a cart change retires it. */
-export function resolveSchedulingSelection(slotsByDate: Record<string, SchedulingTimeSlot[]>, previous?: SchedulingSelection | null): SchedulingSelection | null {
+export function resolveSchedulingSelection(slotsByDate: Record<string, SchedulingTimeSlot[]>, previous?: SchedulingSelection | null, dateOnly = false): SchedulingSelection | null {
+  if (dateOnly && previous) {
+    const day = previous.scheduledFor;
+    return resolveSchedulingSelection({ [day]: slotsByDate[day] ?? [] });
+  }
   if (previous && slotsByDate[previous.scheduledFor]?.some(slot => slot.start === previous.selectedSlot.start && slot.end === previous.selectedSlot.end)) return previous;
   for (const date of Object.keys(slotsByDate).sort()) {
     for (const slot of [...slotsByDate[date]].sort((a, b) => a.start.localeCompare(b.start))) {
@@ -22,19 +26,19 @@ export function deliveryModeForDate(calendar: DeliveryCalendar, date?: string | 
 }
 
 /** Keep a requested delivery day explicit after cart/address changes. */
-export function resolveDeliverySelection(calendar: DeliveryCalendar, previous?: SchedulingSelection | null): SchedulingSelection | null {
+export function resolveDeliverySelection(calendar: DeliveryCalendar, previous?: SchedulingSelection | null, dateOnly = false): SchedulingSelection | null {
   if (calendar.delivery_mode !== 'customer') return resolveSchedulingSelection(calendar.slots_by_date);
   if (!previous) return resolveSchedulingSelection(calendar.slots_by_date);
   const slots = calendar.slots_by_date[previous.scheduledFor];
   if (!slots?.length) return null;
-  if (deliveryModeForDate(calendar, previous.scheduledFor) === 'restaurant') return {scheduledFor: previous.scheduledFor, selectedSlot: slots[0]};
+  if (dateOnly || deliveryModeForDate(calendar, previous.scheduledFor) === 'restaurant') return {scheduledFor: previous.scheduledFor, selectedSlot: slots[0]};
   const next = resolveSchedulingSelection(calendar.slots_by_date, previous);
   return next?.scheduledFor === previous.scheduledFor ? next : null;
 }
 
 /** Encode a date-only override while retaining legacy zone window validation. */
-export function deliveryWindowForOrder(calendar: DeliveryCalendar | undefined, selection: SchedulingSelection | null): SchedulingTimeSlot | undefined {
-  if (!selection) return undefined;
+export function deliveryWindowForOrder(calendar: DeliveryCalendar | undefined, selection: SchedulingSelection | null, dateOnly = false): SchedulingTimeSlot | undefined {
+  if (!selection || dateOnly) return undefined;
   if (calendar?.delivery_mode === 'customer' && deliveryModeForDate(calendar, selection.scheduledFor) === 'restaurant') return undefined;
   return selection.selectedSlot;
 }
@@ -152,4 +156,17 @@ export function formatCutoffLabel(
 export function formatWeekday(dateStr: string, locale: Locale = "en"): string {
   const d = new Date(dateStr + "T00:00:00");
   return d.toLocaleDateString(localeTag(locale), { weekday: "long" });
+}
+
+/** Format the creation instant in restaurant time, independently of the delivery day. */
+export function formatOrderDay(instant: string | undefined, locale: Locale, timezone?: string): string {
+  if (!instant || !Number.isFinite(Date.parse(instant))) return "";
+  try {
+    return new Intl.DateTimeFormat(localeTag(locale), {
+      timeZone: timezone || "UTC", dateStyle: "full",
+    }).format(new Date(instant));
+  } catch (error) {
+    if (error instanceof RangeError) return "";
+    throw error;
+  }
 }
