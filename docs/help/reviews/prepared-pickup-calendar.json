@@ -1,0 +1,90 @@
+{
+  "files": [
+    {
+      "path": "app/order/checkout/CheckoutFlow.tsx",
+      "baseSha256": "1a5c618a7fccdea6a0949d9cd0bea61ee7c20a5993955fadfd8e953fbd88a295",
+      "sha256": "effff564e8ba7a70c4346c544daeaeaa603a6627e56e519c1e98240a2155a648",
+      "features": [
+        "guest-ordering",
+        "guest-account-tracking",
+        "orders-internal-sumit-checkout",
+        "stancer-cash-guarantee",
+        "orders-events",
+        "customers-loyalty-program"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "Avoid showing a stale ready-item message while the address or required slot is still loading. After resolution the same conflict blocks the same action, as documented. Checkout requirements, cards, payments and loyalty are unchanged."
+    },
+    {
+      "path": "components/OrderDetailsModal.tsx",
+      "baseSha256": "76a7a86d15e8dbece1a0c3599cf534e6b026530def3bacdb5c3036cffa8d6ac6",
+      "sha256": "469d2ade8d9784f991407b6876c331288bdf87a0983d34d5295084d335c4ad79",
+      "features": [
+        "website-order-design",
+        "guest-account-tracking"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "The existing date picker uses the reviewed pickup dates when opened without a cart. No controls, account actions, tracking, design options or delivery settings change."
+    },
+    {
+      "path": "components/OrderExperience.tsx",
+      "baseSha256": "72727656372e6edd2d90a9c9a4c1089c3ef846a9442388e115ffbde96de4291d",
+      "sha256": "6485a1a4dbc44d82e2b82fd398e7deb0aa07645f8cc86254b9d9b56c21ab009e",
+      "features": [
+        "combos",
+        "website-navigation",
+        "guest-ordering",
+        "orders-events"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "The existing pickup picker now sees the same published ready days before and after adding a line. No change to the documented selection, navigation, combos, campaigns or guest checkout steps."
+    },
+    {
+      "path": "components/website-v3/WebsiteFulfillmentDialog.tsx",
+      "baseSha256": "8e619d1362e6b2958547704b5c4fad9bb8a1f6b335fc3bfae4f4b4de38483ba0",
+      "sha256": "9a715da784ed0366032952e39a59d62ec46c5e210a8ec754e0af612e884dc5a8",
+      "features": [
+        "website-qr-customize-your-site",
+        "website-design",
+        "website-navigation",
+        "website-sections",
+        "website-order-design",
+        "website-journey",
+        "guest-account-tracking"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "The existing date picker passes published dates to the pickup resolver. The same date and service steps remain in place. Navigation, QR, layout, account and delivery procedures are unchanged."
+    },
+    {
+      "path": "lib/immediate-menu.ts",
+      "baseSha256": "0646d942a6ec6c861f934ce309df64b00c542e8845218477cda6ebbbd66fda11",
+      "sha256": "87ad291290e33d0e8eca070dd1980bba720685a011910cb101efdef7907f56ce",
+      "features": [
+        "guest-ordering",
+        "shared-runtime"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "The documented ready-products-and-cutoffs procedure offers pickup dates backed by ready stock. This restores missing dates from the same server schedule for the empty date picker. Existing menu placement, instructions and stock rules are unchanged."
+    },
+    {
+      "path": "services/api.ts",
+      "baseSha256": "f4559978474641950b2afb82b8eef895cd067e7b2bcf008887634d37ec0d618b",
+      "sha256": "7ca21cbb515332ac7c6529e915537195df6f2006c34a69023bd284cb3f0b9092",
+      "features": [
+        "combos",
+        "guest-ordering",
+        "guest-ordering-assistant",
+        "guest-account-tracking",
+        "guest-catering",
+        "menu-product-photos",
+        "orders-internal-sumit-checkout",
+        "stancer-cash-guarantee",
+        "orders-events",
+        "customers-loyalty-program",
+        "customers-wallet-studio"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "Only an empty pickup calendar with a published ready group can consult the corresponding item calendar. This restores the documented pickup dates without changing API payloads, other services, cart processing or checkout actions."
+    }
+  ]
+}
