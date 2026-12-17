@@ -720,6 +720,7 @@ function _mapCategories(rawCats: Array<{ id: number | string; name?: string; Nam
       available: item.is_active ?? item.IsActive ?? true,
       availabilityState: item.availability_state || undefined,
       buildableCount: item.buildable_count ?? null,
+      preparedOffer: item.prepared_offer ?? undefined,
       immediateSaleMode: item.immediate_sale_mode || '',
       preparationLeadTimeMinutes: item.preparation_lead_time_minutes ?? null,
       preparationSchedule: item.preparation_schedule ?? null,
@@ -880,6 +881,7 @@ export async function fetchMenu(
     // by live count stock. Independent of the pre-order rotation/série filters.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     immediate_items?: any[];
+    has_prepared_groups?: boolean;
   }>(res);
 
   const menus = (data.menus ?? []).filter(menu => !menu.tour).map((m) => {
@@ -937,6 +939,7 @@ export async function fetchMenu(
   return {
     restaurantId,
     restaurantName: undefined,
+    hasPreparedGroups: data.has_prepared_groups,
     popularItemIds: Array.isArray(data.popular_item_ids) ? data.popular_item_ids.filter(id => Number.isInteger(id) && id > 0).map(String) : undefined,
     currency: data.currency ?? data.restaurant?.currency ?? CURRENCY_CODE,
     menus,
@@ -1001,6 +1004,7 @@ export function serializeCustomerOrder(payload: OrderPayload): string {
       items: payload.items.map((i) => ({
         menu_item_id: Number(i.itemId),
         source_menu_id:i.sourceMenuId,
+        prepared_for:i.preparedFor,
         quantity: i.quantity,
         notes: i.note,
         selected_variant_id: i.selectedVariantId || undefined,

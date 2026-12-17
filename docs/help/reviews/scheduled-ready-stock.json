@@ -1,0 +1,111 @@
+{
+  "files": [
+    {
+      "path": "app/order/checkout/CheckoutFlow.tsx",
+      "baseSha256": "7831438d6333ef3eb6eae80a01d15dfa21f93aecab21b79f68a41910eaac7204",
+      "sha256": "1a5c618a7fccdea6a0949d9cd0bea61ee7c20a5993955fadfd8e953fbd88a295",
+      "features": [
+        "customers-loyalty-program",
+        "guest-account-tracking",
+        "orders-events",
+        "orders-internal-sumit-checkout",
+        "stancer-cash-guarantee"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "Only cart lines added from a named prepared group carry a receiving day and a conflict message. Guest accounts, tracking, payments, guarantees and event workflows are unchanged."
+    },
+    {
+      "path": "components/OrderExperience.tsx",
+      "baseSha256": "565216adaabb591d77781c7193ed0be141b284efbf8ed71f486ff7004e07c502",
+      "sha256": "72727656372e6edd2d90a9c9a4c1089c3ef846a9442388e115ffbde96de4291d",
+      "features": [
+        "combos",
+        "orders-events",
+        "website-navigation"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "The guest menu projects a scheduled section only for an eligible published item. Existing menu groups, navigation settings, combo selection, design controls and the general immediate section remain unchanged."
+    },
+    {
+      "path": "components/website-v3/WebsiteOrderMenu.tsx",
+      "baseSha256": "826f05c2c0c7b56d8f78dc51f4d713b402c6381a465df19ad522b6e19ee02203",
+      "sha256": "021c9f6b9d2e9a1fc6382a76df3fd35c468a0ff51f924b33f4a2c10ddbc4eb14",
+      "features": [
+        "combos",
+        "menu-subgroups",
+        "website-design",
+        "website-navigation",
+        "website-order-design",
+        "website-qr-customize-your-site",
+        "website-sections"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "The guest menu projects a scheduled section only for an eligible published item. Existing menu groups, navigation settings, combo selection, design controls and the general immediate section remain unchanged."
+    },
+    {
+      "path": "lib/i18n.tsx",
+      "baseSha256": "58bf95222b9b5eadeaa3482e73b953243dbdd59cbe699ed949cb958b31153051",
+      "sha256": "0955881b9d674925079acfdb1a9355e741f9d5114461a4204b6cc941ce0817e7",
+      "features": [
+        "customers-loyalty-program",
+        "customers-wallet-studio",
+        "guest-account-tracking",
+        "guest-catering",
+        "menu-product-photos",
+        "menu-variants-and-sizes",
+        "orders-internal-sumit-checkout",
+        "payments-how-payments-work",
+        "shared-runtime",
+        "stancer-cash-guarantee",
+        "website-sections"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "Only the prepared stock form and guest date conflict labels change. Text and actions in the other features sharing this translation file remain unchanged."
+    },
+    {
+      "path": "lib/immediate-menu.ts",
+      "baseSha256": "1ae0f8b73a1867c27a89143f00aed3d42045e767b22d2fc06d6bad7a06095a75",
+      "sha256": "0646d942a6ec6c861f934ce309df64b00c542e8845218477cda6ebbbd66fda11",
+      "features": [
+        "shared-runtime"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "The guest menu projects a scheduled section only for an eligible published item. Existing menu groups, navigation settings, combo selection, design controls and the general immediate section remain unchanged."
+    },
+    {
+      "path": "lib/types.ts",
+      "baseSha256": "72656b2937002c99bbeac9adf3f2317afa9329cd6c16bfc6cb26903b5edd9885",
+      "sha256": "33c1152a1540861a78feec8a40fe1f3ec7f7d529c3be7cbd783b2f39d94c42d8",
+      "features": [
+        "combos",
+        "customers-loyalty-program",
+        "menu-product-photos",
+        "menu-variants-and-sizes",
+        "orders-events",
+        "shared-runtime",
+        "stancer-cash-guarantee"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "Optional prepared stock fields are read by the item editor and guest menu and carried at checkout. Unrelated API methods, model fields and workflows sharing this module remain unchanged."
+    },
+    {
+      "path": "services/api.ts",
+      "baseSha256": "15b2952a15db329a90bd8a7eccd67012ff7f6879018ca82de307111cb8e9c237",
+      "sha256": "f4559978474641950b2afb82b8eef895cd067e7b2bcf008887634d37ec0d618b",
+      "features": [
+        "combos",
+        "customers-loyalty-program",
+        "customers-wallet-studio",
+        "guest-account-tracking",
+        "guest-catering",
+        "guest-ordering-assistant",
+        "menu-product-photos",
+        "orders-events",
+        "orders-internal-sumit-checkout",
+        "stancer-cash-guarantee"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "Optional prepared stock fields are read by the item editor and guest menu and carried at checkout. Unrelated API methods, model fields and workflows sharing this module remain unchanged."
+    }
+  ]
+}

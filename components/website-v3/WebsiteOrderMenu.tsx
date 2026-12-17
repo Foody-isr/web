@@ -1,4 +1,5 @@
 "use client";
+import { formatLongDateLabel } from "@/lib/scheduling";
 import { FramedImage, FramedBackground } from "./FramedImage";
 import { useResolvedTheme } from "@/lib/themes/useResolvedTheme";
 import {
@@ -656,6 +657,9 @@ export function WebsiteOrderMenu({
             >
               {discovery(String(group.id), "before")}
               {categoryTitle(group)}
+              {group.preparedFor && <p className="mb-3 text-sm font-medium">
+                {!design.showCategoryTitles && <>{group.name} · </>}{formatLongDateLabel(group.preparedFor, locale)}
+              </p>}
               <div className="website-order-items" data-layout={design.layout} data-mobile-layout={!comboSelection && design.mobileItemLayout === "carousel" ? "carousel" : undefined}>
                 {group.items.map((item, itemIndex) => {
                   const price = itemDisplayPriceRange(item);

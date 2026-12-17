@@ -31,6 +31,7 @@ export type BannerDesign = {
 
 /** A menu group (display container for items within a menu). */
 export type MenuGroup = {
+  preparedFor?: string;
   id: string;
   parentId?: string;
   name: string;
@@ -52,6 +53,9 @@ export type MenuCategory = MenuGroup;
 export type ItemType = 'food_and_beverage' | 'combo';
 
 export type MenuItem = {
+  preparedOffer?: { group_name: string; dates: string[]; today: string; pickup: boolean; delivery: boolean };
+  /** Only set when added from a scheduled ready-stock group. */
+  preparedFor?: string;
   id: string;
   name: string;
   description?: string;
@@ -301,6 +305,7 @@ export type MenuData = {
 };
 
 export type MenuResponse = {
+  hasPreparedGroups?: boolean;
   /** Ordered public item IDs for the optional most-popular featured source. */
   popularItemIds?: string[];
   restaurantId: string;
@@ -396,6 +401,7 @@ export type OrderPayload = {
   customFields?: Record<string, string | number | boolean>;
   items: Array<{
     sourceMenuId?: number;
+    preparedFor?: string;
     itemId: string;
     quantity: number;
     note?: string;

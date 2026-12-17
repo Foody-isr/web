@@ -37,7 +37,7 @@ import { SiteNavbar } from "@/components/SiteNavbar";
 import { useMobileAppNavigation } from "@/components/website-v3/MobileExperience";
 import { useMobileTabLoadedAt, useMobileTabState } from "@/components/mobile-experience/MobileTabPages";
 import { useQuery } from "@tanstack/react-query";
-import { scopeWebsiteMenus } from "@/lib/immediate-menu";
+import { preparedMenus, scopeWebsiteMenus } from "@/lib/immediate-menu";
 import { applyGroupBannerOverrides } from "@/lib/websiteV3Appearance";
 import type { WebsiteV3Page } from "@/lib/websiteV3Api";
 import { resolveSiteColorStyle, siteColorVariables } from "@/lib/siteColors";
@@ -154,7 +154,8 @@ export function OrderExperience({
   const { t, direction, locale } = useI18n();
   const appNavigation = useMobileAppNavigation();
   const tabLoadedAt = useMobileTabLoadedAt();
-  const liveMenu = tabLoadedAt !== undefined && !builderPreview && !previewDate;
+  const watchPrepared = !!initialMenu.hasPreparedGroups && !builderPreview && !previewDate;
+  const liveMenu = (tabLoadedAt !== undefined || watchPrepared) && !builderPreview && !previewDate;
   const menuQuery = useQuery({
     queryKey: ["mobile-order-menu", restaurant.id, pageSlug],
     queryFn: async () => {
@@ -166,7 +167,8 @@ export function OrderExperience({
     enabled: liveMenu,
     initialData: liveMenu ? initialMenu : undefined,
     initialDataUpdatedAt: tabLoadedAt,
-    staleTime: 5 * 60_000,
+    staleTime: watchPrepared ? 0 : 5 * 60_000,
+    refetchInterval: watchPrepared ? 60_000 : false,
     retry: false,
   });
   const menu = liveMenu ? menuQuery.data ?? initialMenu : initialMenu;
@@ -367,6 +369,13 @@ export function OrderExperience({
   const schedulingIntent = routeCalendar ? resolveDeliverySelection(routeCalendar, storedSchedulingIntent, dateOnly) : rules.canChooseTime ? storedSchedulingIntent : null;
   const [scheduleAdjusted, setScheduleAdjusted] = useState(false);
   const cartSchedule = useSchedulingConfig(restaurant, orderType, fulfillmentItems, (isWebsiteOrder && !isPreview) && lines.length > 0);
+  // Before an explicit selection, use an actual item calendar to show bookable
+  // receiving days. Never change the existing basket or the address resolver.
+  const firstOffer = orderType === "dine_in" ? undefined : activeEntry?.items.find(item => item.preparedOffer?.[orderType]);
+  const offerSchedule = useSchedulingConfig(restaurant, orderType,
+    firstOffer ? [{ itemId:firstOffer.id, quantity:1 }] : [],
+    !!firstOffer && !lines.length && !schedulingIntent && !routeCalendar && isWebsiteOrder && !isPreview);
+  const preparedSlots = routeCalendar?.slots_by_date ?? (lines.length ? cartSchedule.data?.slotsByDate : !schedulingIntent ? offerSchedule.data?.slotsByDate : undefined);
   // Cart promises come from the same item/quantity-aware resolver as checkout.
   const firstCartSlot = !dateOnly && !routeCalendar && cartSchedule.data?.enabled && !cartSchedule.isFetching && !cartSchedule.isError ? resolveSchedulingSelection(cartSchedule.data.slotsByDate) : null;
   const cartLeadSummary = firstCartSlot ? {
@@ -815,6 +824,18 @@ export function OrderExperience({
     [isComboMode, comboEligibleIds, handleComboItemTap]
   );
 
+  const websiteEntries = useMemo(() => {
+    if (!isWebsiteOrder || isPreview || !websiteOrderingOpen || browsingWithoutService || choosingService || isComboMode ||
+      (routeCalendar && !schedulingIntent) || menuQuery.isError) return entries;
+    return preparedMenus(entries, {
+      service: orderType,
+      scheduledFor: schedulingIntent?.scheduledFor,
+      immediate: !restaurant.preordersOnly && currentAvailability.isOpen && !routeCalendar && !dateOnly,
+      deliveryAllowed: !!deliveryAvailability.data?.deliverable && !deliveryAvailability.isError,
+      slots: preparedSlots,
+    });
+  }, [isWebsiteOrder, isPreview, websiteOrderingOpen, browsingWithoutService, choosingService, isComboMode, routeCalendar, schedulingIntent, menuQuery.isError, entries, orderType, restaurant.preordersOnly, currentAvailability.isOpen, dateOnly, deliveryAvailability.data?.deliverable, deliveryAvailability.isError, preparedSlots]);
+
   const activeMenuGroups = useMemo(() => {
     if (!menu.menus?.length) return menu.categories;
     if (!activeEntry) return [];
@@ -1173,6 +1194,15 @@ export function OrderExperience({
   ) => {
     const priorLines = useCartStore.getState().lines;
     addItem(item, quantity, note, modifiers, selectedVariantId, selectedVariantName, selectedVariantPrice, selectedVariantNote, optionSelections, (item.groupId === IMMEDIATE_GROUP_ID) ? undefined : activeMenuId ?? undefined, assistantPicker?.link);
+    if (item.preparedFor && !schedulingIntent && orderType !== "dine_in" && useCartStore.getState().lines !== priorLines &&
+        (restaurant.preordersOnly || !currentAvailability.isOpen || item.preparedFor !== item.preparedOffer?.today || dateOnly)) {
+      const slot = preparedSlots?.[item.preparedFor]?.[0];
+      if (slot) {
+        const next = { scheduledFor:item.preparedFor, selectedSlot:slot };
+        setSchedulingIntent(next);
+        selectWebsiteOrder(restaurantId, {...websiteSelection,orderType,schedulingIntent:next});
+      }
+    }
     if (assistantPicker?.link && useCartStore.getState().lines !== priorLines) reportAssistantMetric("accepted", orderType);
     setJustAddedId(item.id);
   };
@@ -1741,7 +1771,7 @@ export function OrderExperience({
         </div>
       )}
 
-      {isWebsiteOrder ? <WebsiteOrderMenu menus={entries} activeEntryKey={activeEntryKey} onSelectMenu={selectEntry} design={websiteDesign} onSelect={handleItemClick} restaurant={restaurant} sections={orderPageSections}
+      {isWebsiteOrder ? <WebsiteOrderMenu menus={websiteEntries} activeEntryKey={activeEntryKey} onSelectMenu={selectEntry} design={websiteDesign} onSelect={handleItemClick} restaurant={restaurant} sections={orderPageSections}
         showBack={appNavigation && !catalogueHeader}
         languageInMenu={hasWebsiteHeader && !appNavigation && websiteDesign.languageInMenu}
         notice={preorder && <WebsitePreorderReminder key={`${orderType}:${schedulingIntent?.scheduledFor}:${schedulingIntent?.selectedSlot.start}`} slot={preorder} />}
