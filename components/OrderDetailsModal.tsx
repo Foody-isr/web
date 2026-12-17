@@ -60,6 +60,7 @@ type Props = {
   /** Cart projection used by the server to resolve the slowest product and
    * whether counted finished stock can satisfy every line immediately. */
   cartItems?: FulfillmentCartItem[];
+  pickupDates?: Record<string, string>;
   /** Called when the user taps Done/Confirm. */
   onConfirm: (orderType: OrderType, intent: SchedulingIntent | null) => void;
 };
@@ -79,6 +80,7 @@ export function OrderDetailsModal({
   initialSchedulingIntent,
   cartLineSaleModes = [],
   cartItems = [],
+  pickupDates,
   onConfirm,
 }: Props) {
   const { money } = useCurrency();
@@ -170,7 +172,7 @@ export function OrderDetailsModal({
     setSchedulingConfig(null);
     setConfigurationError(false);
     setSchedulingLoading(true);
-    fetchSchedulingConfig(String(restaurant.id), "", "", localOrderType, cartItems)
+    fetchSchedulingConfig(String(restaurant.id), "", "", localOrderType, cartItems, pickupDates)
       .then((cfg) => {
         if (!active) return;
         setSchedulingConfig(cfg);
@@ -185,7 +187,7 @@ export function OrderDetailsModal({
     return () => { active = false; };
   // cartItemsKey deliberately represents the cart instead of the array identity.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, restaurant.id, restaurant.schedulingEnabled, restaurant.schedulingMaxDaysAhead, dateOnly, localOrderType, cartItemsKey, retryRequest]);
+  }, [open, restaurant.id, restaurant.schedulingEnabled, restaurant.schedulingMaxDaysAhead, dateOnly, localOrderType, cartItemsKey, pickupDates, retryRequest]);
 
   const isBatchMode = !!restaurant.batchFulfillmentEnabled && (localOrderType === "pickup" || localOrderType === "delivery");
   const showSchedulingOption = !isBatchMode && (localOrderType === "pickup" || localOrderType === "delivery") && !!restaurant.schedulingEnabled;

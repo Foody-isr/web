@@ -39,6 +39,7 @@ export function WebsiteFulfillmentDialog({
   design,
   selection,
   cartItems = [],
+  pickupDates,
   accountAccess = true,
   preview = false,
   onClose,
@@ -56,6 +57,7 @@ export function WebsiteFulfillmentDialog({
   design: WebsiteOrderDesign;
   selection: WebsiteOrderSelection;
   cartItems?: FulfillmentCartItem[];
+  pickupDates?: Record<string, string>;
   accountAccess?: boolean;
   preview?: boolean;
   onClose: () => void;
@@ -113,7 +115,7 @@ export function WebsiteFulfillmentDialog({
   const initialEnd = selection.schedulingIntent?.selectedSlot.end;
   const [requestedIntent, setRequestedIntent] = useState<SchedulingSelection | null>(selection.schedulingIntent ?? null);
   const [scheduleRequested, setScheduleRequested] = useState(!!selection.schedulingIntent);
-  const schedule = useSchedulingConfig(restaurant, type, cartItems, open && rules.canChooseTime);
+  const schedule = useSchedulingConfig(restaurant, type, cartItems, open && rules.canChooseTime, pickupDates);
   const delivery = useDeliveryAvailability(String(restaurant.id), address, addressSelection, cartItems, open && !showAccountChoice && type === "delivery" && !autocomplete.isPending && (!autocomplete.data?.enabled || !!addressSelection));
   const dateOnly = type === "delivery" && restaurant.websiteConfig?.checkoutConfig?.delivery?.date_only === true;
   const routeCalendar = type === "delivery" ? delivery.data?.schedule : undefined;

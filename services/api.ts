@@ -1,7 +1,7 @@
 import { customerEmailHeaders, type StorefrontEmailContext } from "@/lib/storefront-email";
 import { recordOrderingConversion, usedOrderingAssistant } from "@/lib/assistant-metrics";
 import { assistantEventMediaType, readOrderAssistantStream } from "@/lib/order-assistant-stream";
-import { IMMEDIATE_GROUP_ID } from "@/lib/immediate-menu";
+import { IMMEDIATE_GROUP_ID, includePreparedPickupDates } from "@/lib/immediate-menu";
 import { readOrderLifecycleV2, type OrderLifecycleV2Read } from '@/lib/order-lifecycle-v2';
 import { checkedWalletCapabilities, checkedWalletAssertion, checkedGoogleWalletURL } from "@/lib/loyalty-wallet";
 import { loyaltyCheckoutEnabled } from "@/lib/loyalty-checkout";
@@ -1958,12 +1958,14 @@ export function tableSessionWsUrl(sessionId: string) {
   return `${WS_BASE}/ws/table?session_id=${sessionId}`;
 }
 
+/** Resolve the actual cart, or include verified ready days for an empty pickup selector. */
 export async function fetchSchedulingConfig(
   restaurantId: string,
   from: string,
   to: string,
   orderType?: string,
-  items: FulfillmentCartItem[] = []
+  items: FulfillmentCartItem[] = [],
+  pickupDates?: Record<string, string>
 ): Promise<SchedulingConfigResponse> {
   const params = new URLSearchParams({ from, to });
   if (orderType) params.set("order_type", orderType);
@@ -1985,7 +1987,7 @@ export async function fetchSchedulingConfig(
     immediate_available?: boolean;
     constrained_by?: { menu_item_id: number; name: string; lead_time_minutes: number };
   }>(res);
-  return {
+  const schedule: SchedulingConfigResponse = {
     enabled: data.enabled,
     slotDurationMinutes: data.slot_duration_minutes,
     requirePrepayment: data.require_prepayment,
@@ -2002,6 +2004,9 @@ export async function fetchSchedulingConfig(
         }
       : undefined,
   };
+  if (orderType !== "pickup" || items.length || !pickupDates) return schedule;
+  return includePreparedPickupDates(schedule, pickupDates, itemId =>
+    fetchSchedulingConfig(restaurantId, from, to, "pickup", [{ itemId, quantity: 1 }]));
 }
 
 export async function fetchBatchFulfillmentConfig(
