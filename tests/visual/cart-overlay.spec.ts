@@ -127,6 +127,22 @@ for (const route of ["/r/synthetic/order", "/order/cart?restaurantId=9001&pageSl
   });
 }
 
+test("an expired ready group explains why the cart cannot continue", async ({ page }) => {
+  unavailable = false;
+  const ready = { ...item, preparedFor: "2030-10-11" };
+  await page.addInitScript(item => {
+    localStorage.setItem("foody-locale", "en");
+    localStorage.setItem("foody-cart", JSON.stringify({
+      version: 1, state: { restaurantId: "9001", currency: "ILS", lines: [{ id: "ready", item, quantity: 1 }] },
+    }));
+  }, ready);
+  // The fresh menu still sells the article, but no longer offers the ready date.
+  await page.goto("/order/cart?restaurantId=9001&pageSlug=order&orderType=pickup");
+  const action = page.locator(".commerce-cart-action");
+  await expect(action.getByRole("alert")).toContainText("Choose its original date and service or remove it");
+  await expect(action.getByRole("button")).toBeDisabled();
+});
+
 test("the page palette stays stable through menu, cart, checkout and browser history", async ({ page }) => {
   await recordThemeFrames(page);
   await openMenu(page, "en");
