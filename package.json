@@ -56,7 +56,7 @@
     "@swc/helpers": "^0.5.17",
     "postcss": "$postcss",
     "braces": "$braces",
-    "vite": "6.4.4"
+    "vite": "6.4.6"
   },
   "imports": {
     "#foody-runtime-fetch": {

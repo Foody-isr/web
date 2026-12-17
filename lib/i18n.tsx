@@ -17,6 +17,7 @@ const translations: Record<Locale, Record<string, string>> = {
     firstVisitCoupon: "First-visit coupon",
     firstVisitCouponHelp: "New members receive the program reward when they join and can use it on their first eligible order.",
     deliveryOrderDeadlinePassed: "The ordering deadline for this delivery date has passed. Choose another available date.",
+    preparedGroupChanged: "This ready item is unavailable for this date or service. Choose its original date and service or remove it from your basket.",
     preparedStockChanged: "Ready stock has changed. Review the refreshed dates and times before confirming again.",
     preparedStockNotice: "Prepared stock is included in these slots. If it runs out or expires, production time and product deadlines apply; the calendar checks the whole basket.",
 
@@ -1366,6 +1367,7 @@ const translations: Record<Locale, Record<string, string>> = {
     firstVisitCoupon: "קופון לביקור הראשון",
     firstVisitCouponHelp: "מצטרפים חדשים מקבלים את הטבת התוכנית בהצטרפות ויכולים לממש אותה כבר בהזמנה המזכה הראשונה.",
     deliveryOrderDeadlinePassed: "המועד האחרון להזמנה לתאריך משלוח זה עבר. בחרו תאריך זמין אחר.",
+    preparedGroupChanged: "הפריט המוכן אינו זמין במועד או באופן הקבלה שבחרתם. בחרו שוב במועד ובאופן הקבלה המקוריים או הסירו את הפריט מהסל.",
     preparedStockChanged: "המלאי המוכן השתנה. בדקו את התאריכים והשעות המעודכנים לפני אישור נוסף.",
     preparedStockNotice: "המלאי שכבר הוכן נלקח בחשבון בזמנים האלה. אם הוא אוזל או תוקפו פג, חלים זמן ההכנה ומועדי הסגירה; לוח הזמנים בודק את כל הסל.",
 
@@ -2716,6 +2718,7 @@ const translations: Record<Locale, Record<string, string>> = {
     firstVisitCoupon: "Coupon de première visite",
     firstVisitCouponHelp: "Les nouveaux membres reçoivent la récompense du programme à l’adhésion et peuvent l’utiliser dès leur première commande éligible.",
     deliveryOrderDeadlinePassed: "L’heure limite de commande pour cette date de livraison est passée. Choisissez une autre date disponible.",
+    preparedGroupChanged: "Cet article prêt est indisponible pour cette date ou ce mode de commande. Reprenez votre choix initial ou retirez l’article du panier.",
     preparedStockChanged: "Le stock prêt a changé. Vérifiez les dates et créneaux actualisés avant de confirmer à nouveau.",
     preparedStockNotice: "Le stock déjà préparé est pris en compte dans ces créneaux. S’il est épuisé ou expiré, le délai et les échéances de fabrication s’appliquent ; le calendrier vérifie tout le panier.",
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { preparedLineChanged } from "@/lib/immediate-menu";
 import { useCheckoutEarning } from "@/components/CheckoutLoyaltyEarning";
 import { useLoyaltyCheckout } from "@/components/LoyaltyCheckout";
 import { usePreparedCheckout } from "@/lib/usePreparedCheckout";
@@ -669,7 +670,9 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
   useEffect(() => {
     if (!checkoutOrderingAvailable) { setFulfillmentOpen(false); setOrderDetailsOpen(false); }
   }, [checkoutOrderingAvailable]);
-  const checkoutBlocked = preparedMode ? !prepared.data || !!prepared.data.paid || prepared.unavailable || !displayLines.length : (needsServiceChoice || waitingForOrderPage || !checkoutOrderingAvailable || (!previewMode && orderType === "delivery" && (zoneStatus !== "ok" || !deliveryResult)) || slotCalendarBlocked || calendarUnavailable || !cartMatchesRestaurant || displayLines.length === 0 || hasBlockedLines || isBelowMinimum) || slotMissing;
+  const preparedMismatch = !preparedMode && !needsServiceChoice && !!freshMenu && lines.some(line =>
+    preparedLineChanged(line, freshMenu.items.find(item => item.id === line.item.id), orderType, isScheduled ? scheduledFor : null));
+  const checkoutBlocked = preparedMode ? !prepared.data || !!prepared.data.paid || prepared.unavailable || !displayLines.length : (preparedMismatch || needsServiceChoice || waitingForOrderPage || !checkoutOrderingAvailable || (!previewMode && orderType === "delivery" && (zoneStatus !== "ok" || !deliveryResult)) || slotCalendarBlocked || calendarUnavailable || !cartMatchesRestaurant || displayLines.length === 0 || hasBlockedLines || isBelowMinimum) || slotMissing;
 
   const normalizePhone = (phone: string) => normalizeCustomerPhone(phone, countryCode) ?? '';
   const currentPhoneRef = useRef("");
@@ -1164,6 +1167,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
         scheduledPickupWindowEnd: cartIsImmediate ? undefined : ((isScheduled ? submissionWindow?.end : undefined)),
         items: lines.filter((l) => !l.comboId).map((line) => ({
           itemId: line.item.id,
+          preparedFor: line.item.preparedFor,
           sourceMenuId:line.sourceMenuId,
           quantity: line.quantity,
           note: line.note,
@@ -1867,6 +1871,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
     if (needsServiceChoice || !slotSelectable || !restaurant) return null;
     const item = freshMenu?.items.find(item => item.id === line.item.id);
     if (!item) return null;
+    if (line.item.preparedFor) return <p className="commerce-muted mt-2 text-sm">{line.item.preparedOffer?.group_name} · {formatDateLabel(line.item.preparedFor,locale)}</p>;
     const minutes = itemPreparationMinutes(item, restaurant, scheduledFor);
     const label = minutes === null ? t("preparationItemCalendar") : minutes === 0 ? t("preparationItemZero")
       : t(item.preparationLeadTimeMinutes == null ? "preparationItemInherited" : "preparationItemOwn").replace("{duration}", formatLeadDuration(minutes, t));
@@ -2577,6 +2582,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
         </div>
         <aside className="commerce-summary commerce-checkout-summary contents md:block md:space-y-8" aria-label={t("orderSummary")}>
           {fulfillmentSummary}
+          {preparedMismatch && <p role="alert" className="text-sm text-[var(--error)]">{t("preparedGroupChanged")}</p>}
           <details className="commerce-order-details" open={hasBlockedLines || undefined}>
             <summary><span>{t("orderSummary")} ({totalItems} {t("items")})</span><span className="commerce-muted tabular-nums">{money(displayTotal)}</span></summary>
             <Link href={cartHref} onClick={backToCart} className="commerce-edit inline-block mt-5">{t("editOrder")}</Link>
@@ -2623,7 +2629,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
         websiteDesign={normalizeWebsiteOrder(sourceOrderPage?.appearance_overrides.website_order)}
         onClose={() => setEditingLine(null)}
         onAdd={(item, quantity, note, modifiers, selectedVariantId, selectedVariantName, selectedVariantPrice, selectedVariantNote, optionSelections) => {
-          useCartStore.getState().replaceItem(editingLine.id, { item, quantity, note, modifiers, selectedVariantId, selectedVariantName, selectedVariantPrice, selectedVariantNote, optionSelections });
+          useCartStore.getState().replaceItem(editingLine.id, { item: {...item,preparedFor:editingLine.item.preparedFor}, quantity, note, modifiers, selectedVariantId, selectedVariantName, selectedVariantPrice, selectedVariantNote, optionSelections });
         }}
       />}
       {(!preparedMode && restaurant && orderType !== "dine_in") && <WebsiteFulfillmentDialog
