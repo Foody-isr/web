@@ -1,0 +1,19 @@
+{
+  "files": [
+    {
+      "path": "app/order/checkout/CheckoutFlow.tsx",
+      "baseSha256": "effff564e8ba7a70c4346c544daeaeaa603a6627e56e519c1e98240a2155a648",
+      "sha256": "0aacc8f0451d188b39eebf81390a493e61d92e0c959c925feec46d183e59e400",
+      "features": [
+        "guest-ordering",
+        "guest-account-tracking",
+        "orders-internal-sumit-checkout",
+        "stancer-cash-guarantee",
+        "orders-events",
+        "customers-loyalty-program"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "Reuse the existing translated availability message in the cart when the same conflict blocks checkout. The published ready-products-and-cutoffs instructions already explain restoring the original selection or removing the item. No new actions, payment rules, guest profile or account settings."
+    }
+  ]
+}

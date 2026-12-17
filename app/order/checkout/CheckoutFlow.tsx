@@ -1855,6 +1855,9 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
   const cartAddressRejected = reviewDelivery && !missingCartAddress && zoneStatus === "blocked";
   const cartAddressAction = missingCartAddress || cartAddressRejected;
   const cartAddressChecking = reviewDelivery && !cartAddressAction && (zoneStatus === "checking" || !deliveryResult);
+  const preparedGroupAlert = preparedMismatch && (
+    <p role="alert" className="text-sm text-[var(--error)]">{t("preparedGroupChanged")}</p>
+  );
   const fulfillmentSummary = <CommerceFulfillment
     compact={!reviewCart}
     location={needsServiceChoice ? websiteCopy.chooseMode : `${orderTypeLabel}${orderType === "pickup" && restaurant?.address ? `: ${restaurant.address}` : orderType === "delivery" && deliveryAddress ? `: ${deliveryAddress}${deliveryCity ? `, ${deliveryCity}` : ''}` : ""}`}
@@ -1934,6 +1937,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
             {!needsServiceChoice && isBelowMinimum && <p role="status" className="text-sm text-[var(--error)]">{t("minimumOrderRemaining").replace("{amount}", money(minimumOrderDelivery - displayTotal))}</p>}
             {hasBlockedLines && <p role="status" className="text-sm text-[var(--error)]">{t("itemsUnavailableHelp")}</p>}
             <div ref={cartActionRef} className="commerce-cart-action">
+              {preparedGroupAlert}
               {cartAddressRejected && <p role="status" className="mb-2 text-sm text-[var(--error)]">{zoneBlockedMessage}</p>}
               {cartAddressChecking && <p role="status" className="commerce-muted mb-2 text-sm">{websiteCopy.checking}</p>}
               {needsServiceChoice ? (
@@ -2586,7 +2590,7 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
         </div>
         <aside className="commerce-summary commerce-checkout-summary contents md:block md:space-y-8" aria-label={t("orderSummary")}>
           {fulfillmentSummary}
-          {preparedMismatch && <p role="alert" className="text-sm text-[var(--error)]">{t("preparedGroupChanged")}</p>}
+          {preparedGroupAlert}
           <details className="commerce-order-details" open={hasBlockedLines || undefined}>
             <summary><span>{t("orderSummary")} ({totalItems} {t("items")})</span><span className="commerce-muted tabular-nums">{money(displayTotal)}</span></summary>
             <Link href={cartHref} onClick={backToCart} className="commerce-edit inline-block mt-5">{t("editOrder")}</Link>

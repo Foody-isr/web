@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "service": "foodyweb",
   "documentationRepository": "Foody-isr/landing",
-  "documentationRef": "df8347a61f2dd5682abab3e812d46d0832cac171",
+  "documentationRef": "4c020e631e03f6157e3e91010bb156fb5e98c71e",
   "documentationRevision": "63356b22993d06214dc92261c35350a334c9be4f1605210a470b8bcf7a87535f",
   "articles": {
     "getting-started/first-login": {
@@ -2590,7 +2590,7 @@
       ]
     },
     "app/order/checkout/CheckoutFlow.tsx": {
-      "sha256": "effff564e8ba7a70c4346c544daeaeaa603a6627e56e519c1e98240a2155a648",
+      "sha256": "0aacc8f0451d188b39eebf81390a493e61d92e0c959c925feec46d183e59e400",
       "features": [
         "guest-ordering",
         "guest-account-tracking",
