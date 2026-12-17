@@ -37,7 +37,7 @@ import { SiteNavbar } from "@/components/SiteNavbar";
 import { useMobileAppNavigation } from "@/components/website-v3/MobileExperience";
 import { useMobileTabLoadedAt, useMobileTabState } from "@/components/mobile-experience/MobileTabPages";
 import { useQuery } from "@tanstack/react-query";
-import { preparedMenus, scopeWebsiteMenus } from "@/lib/immediate-menu";
+import { preparedMenus, preparedPickupDates, scopeWebsiteMenus } from "@/lib/immediate-menu";
 import { applyGroupBannerOverrides } from "@/lib/websiteV3Appearance";
 import type { WebsiteV3Page } from "@/lib/websiteV3Api";
 import { resolveSiteColorStyle, siteColorVariables } from "@/lib/siteColors";
@@ -368,6 +368,11 @@ export function OrderExperience({
   const routeCalendar = orderType === "delivery" ? deliveryAvailability.data?.schedule : undefined;
   const schedulingIntent = routeCalendar ? resolveDeliverySelection(routeCalendar, storedSchedulingIntent, dateOnly) : rules.canChooseTime ? storedSchedulingIntent : null;
   const [scheduleAdjusted, setScheduleAdjusted] = useState(false);
+  const pickupDates = useMemo(() => {
+    if (!isWebsiteOrder || isPreview || menuQuery.isError || lines.length || restaurant.batchFulfillmentEnabled) return;
+    const dates = preparedPickupDates(activeEntry);
+    return Object.keys(dates).length ? dates : undefined;
+  }, [activeEntry, isWebsiteOrder, isPreview, lines.length, menuQuery.isError, restaurant.batchFulfillmentEnabled]);
   const cartSchedule = useSchedulingConfig(restaurant, orderType, fulfillmentItems, (isWebsiteOrder && !isPreview) && lines.length > 0);
   // Before an explicit selection, use an actual item calendar to show bookable
   // receiving days. Never change the existing basket or the address resolver.
@@ -377,20 +382,20 @@ export function OrderExperience({
     !!firstOffer && !lines.length && !schedulingIntent && !routeCalendar && isWebsiteOrder && !isPreview);
   const preparedSlots = routeCalendar?.slots_by_date ?? (lines.length ? cartSchedule.data?.slotsByDate : !schedulingIntent ? offerSchedule.data?.slotsByDate : undefined);
   // Cart promises come from the same item/quantity-aware resolver as checkout.
-  const firstCartSlot = !dateOnly && !routeCalendar && cartSchedule.data?.enabled && !cartSchedule.isFetching && !cartSchedule.isError ? resolveSchedulingSelection(cartSchedule.data.slotsByDate) : null;
+  const firstCartSlot = lines.length > 0 && !dateOnly && !routeCalendar && cartSchedule.data?.enabled && !cartSchedule.isFetching && !cartSchedule.isError ? resolveSchedulingSelection(cartSchedule.data.slotsByDate) : null;
   const cartLeadSummary = firstCartSlot ? {
     headline: `${t("preparationFirstSlot")} ${formatDateLabel(firstCartSlot.scheduledFor, locale)} · ${firstCartSlot.selectedSlot.start} – ${firstCartSlot.selectedSlot.end}`,
     detail: cartSchedule.data?.constrainedBy?.name,
   } : undefined;
   const earlierCartSlot = firstCartSlot && storedSchedulingIntent && `${firstCartSlot.scheduledFor} ${firstCartSlot.selectedSlot.start}` < `${storedSchedulingIntent.scheduledFor} ${storedSchedulingIntent.selectedSlot.start}` ? firstCartSlot : null;
   useEffect(() => {
-    if ((choosingService || routeCalendar || !storedSchedulingIntent || !cartSchedule.data || cartSchedule.isFetching || cartSchedule.isError || !isWebsiteOrder || isPreview)) return;
+    if ((!lines.length || choosingService || routeCalendar || !storedSchedulingIntent || !cartSchedule.data || cartSchedule.isFetching || cartSchedule.isError || !isWebsiteOrder || isPreview)) return;
     const next = cartSchedule.data.enabled ? resolveSchedulingSelection(cartSchedule.data.slotsByDate, storedSchedulingIntent, dateOnly) : null;
     if (JSON.stringify(next) === JSON.stringify(storedSchedulingIntent)) return;
     setSchedulingIntent(next);
     setScheduleAdjusted(true);
     if (orderType !== "dine_in") selectWebsiteOrder(restaurantId, { ...websiteSelection, orderType, schedulingIntent: next });
-  }, [choosingService, dateOnly, routeCalendar, cartSchedule.data, cartSchedule.isFetching, cartSchedule.isError, storedSchedulingIntent, isWebsiteOrder, isPreview, orderType, restaurantId, selectWebsiteOrder, websiteSelection]);
+  }, [lines.length, choosingService, dateOnly, routeCalendar, cartSchedule.data, cartSchedule.isFetching, cartSchedule.isError, storedSchedulingIntent, isWebsiteOrder, isPreview, orderType, restaurantId, selectWebsiteOrder, websiteSelection]);
 
   useEffect(() => {
     if ((serviceFirst || !isWebsiteOrder || isPreview) || !websiteOrderingOpen || entryPrompted.current === restaurantId) return;
@@ -1526,6 +1531,7 @@ export function OrderExperience({
       ? { orderType: fulfillmentMode }
       : { orderType: fulfillmentMode, address: websiteSelection?.address, addressSelection: websiteSelection?.addressSelection, schedulingIntent }}
     cartItems={fulfillmentItems}
+    pickupDates={pickupDates}
     onClose={closeFulfillment}
     onInfo={() => { if (!pendingService) closeFulfillment(); setInfoScreenOpen(true); }}
     onConfirm={value => {
@@ -1731,6 +1737,7 @@ export function OrderExperience({
         initialSchedulingIntent={schedulingIntent}
         cartLineSaleModes={lines.map((l) => l.item.immediateSaleMode ?? "")}
         cartItems={fulfillmentItems}
+        pickupDates={pickupDates}
         onConfirm={(newOrderType, intent) => {
           setOrderType(newOrderType);
           setSchedulingIntent(intent);

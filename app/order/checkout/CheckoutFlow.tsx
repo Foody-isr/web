@@ -670,7 +670,11 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
   useEffect(() => {
     if (!checkoutOrderingAvailable) { setFulfillmentOpen(false); setOrderDetailsOpen(false); }
   }, [checkoutOrderingAvailable]);
-  const preparedMismatch = !preparedMode && !needsServiceChoice && !!freshMenu && lines.some(line =>
+  // During address resolution the order can still look like an immediate pickup.
+  // Wait for the actual service calendar before reporting a changed promise.
+  const resolvingSchedule = (orderType === "delivery" && (!deliveryResult || zoneStatus !== "ok")) ||
+    (slotSelectable && (scheduleChecking || slotMissing));
+  const preparedMismatch = !preparedMode && !needsServiceChoice && !resolvingSchedule && !!freshMenu && lines.some(line =>
     preparedLineChanged(line, freshMenu.items.find(item => item.id === line.item.id), orderType, isScheduled ? scheduledFor : null));
   const checkoutBlocked = preparedMode ? !prepared.data || !!prepared.data.paid || prepared.unavailable || !displayLines.length : (preparedMismatch || needsServiceChoice || waitingForOrderPage || !checkoutOrderingAvailable || (!previewMode && orderType === "delivery" && (zoneStatus !== "ok" || !deliveryResult)) || slotCalendarBlocked || calendarUnavailable || !cartMatchesRestaurant || displayLines.length === 0 || hasBlockedLines || isBelowMinimum) || slotMissing;
 
