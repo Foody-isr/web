@@ -40,7 +40,9 @@ export async function proxyLoyaltyRequest(
   if (!query) return reply(400, "loyalty_invalid");
   if (request.method !== "GET" && !mutationIsSameOrigin(request))
     return reply(403, "loyalty_origin_rejected");
-  const personal = path !== "loyalty/program";
+  // With no account hint the endpoint stays anonymous, even with a session cookie.
+  // A signed-in pilot read goes through the same owner check as a private card.
+  const personal = path !== "loyalty/program" || request.headers.has("x-foody-loyalty-account");
   const expected = loyaltyExpectedAccount(
     request.headers.get("x-foody-loyalty-account"),
   );

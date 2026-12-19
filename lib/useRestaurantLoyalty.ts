@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import type { Restaurant } from "@/lib/types";
+import { useGuestAccount } from "@/store/useGuestAccount";
 import { fetchLoyaltyProgram } from "@/services/api";
 
 /** Reads the visible path after confirming that this is a live storefront. */
@@ -20,12 +21,15 @@ export function useLiveRestaurantPath(): string | null {
   return path;
 }
 
-/** Reads the public program independently of the visitor's account. */
+/** Separate the public offer and each authenticated visitor, including account switches. */
 export function usePublicLoyaltyProgram(restaurantId: number, enabled: boolean) {
+  const status = useGuestAccount((state) => state.status);
+  const account = useGuestAccount((state) => state.account?.id);
+  const viewer = status === "authenticated" ? account : undefined;
   return useQuery({
-    queryKey: ["loyalty-program", restaurantId],
-    queryFn: ({ signal }) => fetchLoyaltyProgram(restaurantId, signal),
-    enabled: enabled && Number.isSafeInteger(restaurantId) && restaurantId > 0,
+    queryKey: ["loyalty-program", restaurantId, viewer ?? null],
+    queryFn: ({ signal }) => fetchLoyaltyProgram(restaurantId, signal, viewer),
+    enabled: enabled && status !== "loading" && Number.isSafeInteger(restaurantId) && restaurantId > 0,
     retry: false,
     staleTime: 0,
     gcTime: 0,
