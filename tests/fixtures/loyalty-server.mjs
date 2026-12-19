@@ -28,6 +28,7 @@ createServer(async (request, response) => {
   if (path === '/__state') return json(response, 200, state);
   if (path === '/__control') {
     const input = await bodyOf(request); if (input.reset) state = initial();
+    if (input.pilot) state.pilot = input.pilot;
     if (input.program) state.program = { ...state.program, ...input.program, rules: { ...state.program.rules, ...input.program.rules }, content: { ...state.program.content, ...input.program.content } };
     if (input.program?.rules?.mode === 'points') {
       state.program.content.fr.terms = 'Gagnez 2 points par tranche complète de 10 ₪ de produits payés.\nÀ 100 points, profitez de 15 ₪ de remise.';
@@ -205,6 +206,11 @@ createServer(async (request, response) => {
   if (path === '/api/v1/public/loyalty/program' || path === '/api/v1/public/me/loyalty-membership') {
     const rid = Number(searchParams.get('restaurant_id'));
     state.requests.push({ path, method: request.method, restaurant: rid, account, receipt: !!request.headers['x-receipt-token'] });
+    if (state.pilot && state.pilot.restaurant === rid && state.pilot.account !== account) {
+      if (path.endsWith('/loyalty/program')) return json(response,404,{error:"loyalty_not_available"});
+      if (request.method !== 'GET') return json(response,409,{error:"loyalty_not_available"});
+      return json(response,200,{program:null,membership:null});
+    }
     if (![9001, 9002].includes(rid)) return json(response, 404, { error: 'not_found' });
     if (path.endsWith('/loyalty/program')) return json(response, state.unavailable || !state.program.enabled ? 404 : 200, state.unavailable || !state.program.enabled ? { error: 'not_found' } : { program: state.program });
     if (!account) return json(response, 401, { error: 'sign_in_required' });

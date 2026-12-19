@@ -1,0 +1,33 @@
+{
+  "files": [
+    {
+      "path": "components/website-v3/MobileExperience.tsx",
+      "baseSha256": "121258db557bc622aa678a196bba7893f2a645a939fab50d76fd273a3d8537a4",
+      "sha256": "fa4a42dd6fc57eb426603924797316ffd8ee78c1cb8dd8f9d114ea4a247c2d18",
+      "features": [
+        "website-design",
+        "website-order-design",
+        "website-qr-customize-your-site",
+        "website-sections"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "La visibilité du raccourci fidélité suit la session du client. La configuration des sections, le thème, la commande et les options du QR restent inchangés."
+    },
+    {
+      "path": "services/api.ts",
+      "baseSha256": "7ca21cbb515332ac7c6529e915537195df6f2006c34a69023bd284cb3f0b9092",
+      "sha256": "b82e586b928f061bb0c8e3025cf2dc89b5e02043ac03a49e37360932b61fe70f",
+      "features": [
+        "combos",
+        "guest-catering",
+        "guest-ordering-assistant",
+        "menu-product-photos",
+        "orders-events",
+        "orders-internal-sumit-checkout",
+        "stancer-cash-guarantee"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "La lecture du programme peut maintenant préciser le compte de la session. Aucun appel de catalogue, commande assistée, paiement ou traiteur ne change."
+    }
+  ]
+}

@@ -3007,9 +3007,12 @@ export async function quoteInternalCheckout(restaurantId: string, orderId: strin
 }
 
 
-/** Read the enabled restaurant program through the same-origin, non-authenticating gateway. */
-export async function fetchLoyaltyProgram(restaurantId: number, signal?: AbortSignal): Promise<LoyaltyProgram> {
-  const res = await fetch(`${CUSTOMER_API_PREFIX}/loyalty/program?restaurant_id=${restaurantId}`, { cache: "no-store", credentials: "same-origin", signal, redirect: "error" });
+/** Read a public program anonymously or a restricted offer for the displayed account. */
+export async function fetchLoyaltyProgram(restaurantId: number, signal?: AbortSignal, account?: number): Promise<LoyaltyProgram> {
+  const res = await fetch(`${CUSTOMER_API_PREFIX}/loyalty/program?restaurant_id=${restaurantId}`, {
+    cache: "no-store", credentials: "same-origin", signal, redirect: "error",
+    headers: account ? { "X-Foody-Loyalty-Account": String(account) } : undefined,
+  });
   const data = await handleResponse<{ program: unknown }>(res);
   const p = checkedLoyaltyProgram(data.program);
   if (!p.enabled) throw new ApiError("loyalty_not_available", 404);

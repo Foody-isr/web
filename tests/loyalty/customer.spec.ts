@@ -285,7 +285,7 @@ test.describe("restaurant loyalty", () => {
     expect(
       state.requests
         .filter((r: any) => r.path.endsWith("/loyalty/program"))
-        .every((r: any) => r.account === null && r.receipt === false),
+        .every((r: any) => (r.account === null || r.account === 71001) && r.receipt === false),
     ).toBe(true);
   });
   test("cookie switch before submission never enrolls the newly signed-in account", async ({
@@ -665,4 +665,31 @@ test("an enrolled customer can share the card number and see staff adjustments w
   await expect(changes).toContainText("+1 visite");
   await expect(changes).toContainText("Solde après ajustement 3 visites");
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+});
+
+test("pilot visibility follows the session and consent remains explicit", async ({ page, context, request }) => {
+  await request.post(controlURL + "/__control", { data: { pilot: { restaurant: 9001, account: 71001 } } });
+  await setup(page, context, false);
+  await page.goto("/r/9001/account/loyalty");
+  const unavailable = page.getByText("Le programme de fidélité de ce restaurant n’est pas disponible.");
+  await expect(unavailable).toBeVisible();
+  await expect(join(page)).toHaveCount(0);
+  await cookie(context);
+  await page.reload();
+  await expect(join(page)).toBeDisabled();
+  await page.getByRole("checkbox").check();
+  await join(page).click();
+  await expect(page.locator("[data-loyalty-balance]")).toHaveText("0 visites");
+  await cookie(context, "b");
+  await page.reload();
+  await expect(unavailable).toBeVisible();
+  await expect(page.locator("[data-loyalty-balance]")).toHaveCount(0);
+  const response = await page.request.get("/api/customer-api/loyalty/program?restaurant_id=9001", {
+    headers: { "X-Foody-Loyalty-Account": "71001", Authorization: "Bearer synthetic-loyalty-a" }
+  });
+  expect(response.status()).toBe(409);
+  await page.goto("/r/9001/orders");
+  await expect(page.getByRole("link", { name: "Fidélité", exact: true })).toHaveCount(0);
+  await open(page, 9002);
+  expect((await readState(page)).enrollments.map((row: {account:number}) => row.account)).toEqual([71001]);
 });

@@ -4,12 +4,11 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { ChevronRightIcon } from "@heroicons/react/24/outline";
 import { InstallPrompt, isStandaloneApp } from "@/components/InstallPrompt";
 import { localizedCopy, useI18n } from "@/lib/i18n";
 import { RestaurantThemeProvider } from "@/lib/restaurant-theme";
-import { fetchLoyaltyProgram } from "@/services/api";
+import { usePublicLoyaltyProgram } from "@/lib/useRestaurantLoyalty";
 import {
   defaultMobileExperience, mobileIcons, mobileText, readMobileExperience,
   type InstallPlacement, type MobileAppHome as AppHome, type MobileExperience, type MobileNavigationItem, type MobilePreview,
@@ -91,12 +90,7 @@ export function MobileHomeBoundary({ home, restaurant, orderHref, browserHref, c
 
 /** Reads the public program only when a published mobile setting uses it. */
 export function useMobileLoyalty(restaurantId: number, wanted: boolean, preview: boolean): LoyaltyMode | undefined {
-  const program = useQuery({
-    queryKey: ["loyalty-program", restaurantId],
-    queryFn: ({ signal }) => fetchLoyaltyProgram(restaurantId, signal),
-    enabled: wanted && !preview && Number.isSafeInteger(restaurantId) && restaurantId > 0,
-    retry: false,
-  });
+  const program = usePublicLoyaltyProgram(restaurantId, wanted && !preview);
   if (!wanted) return;
   return preview ? "points" : program.isSuccess ? program.data.rules.mode : undefined;
 }
