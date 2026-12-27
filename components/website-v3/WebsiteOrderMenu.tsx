@@ -49,11 +49,7 @@ import { useI18n, useCurrency } from "@/lib/i18n";
 import { useMenuLanguage } from "@/lib/menu-language";
 import { tField } from "@/lib/translations";
 import {
-  itemDisplayPriceRange,
-  isByWeight,
-  weightEstimatePrice,
-} from "@/lib/cart";
-import {
+  websiteOrderCardPrice,
   websiteOrderBranches,
   websiteOrderMenus,
   websiteItemAvailable,
@@ -662,7 +658,6 @@ export function WebsiteOrderMenu({
               </p>}
               <div className="website-order-items" data-layout={design.layout} data-mobile-layout={!comboSelection && design.mobileItemLayout === "carousel" ? "carousel" : undefined}>
                 {group.items.map((item, itemIndex) => {
-                  const price = itemDisplayPriceRange(item);
                   const available = websiteItemAvailable(item);
                   const eligible = comboSelection?.eligibleIds.has(item.id) ?? false;
                   const comboSoldOut = comboSelection?.soldOutIds.has(item.id) ?? false;
@@ -743,12 +738,7 @@ export function WebsiteOrderMenu({
                                   "var(--order-card-price)",
                                 )}
                               >
-                                {isByWeight(item)
-                                  ? money(weightEstimatePrice(item))
-                                  : design.priceDisplay === "starting" ||
-                                      price.min === price.max
-                                    ? money(price.min)
-                                    : `${money(price.min)} – ${money(price.max)}`}
+                                {websiteOrderCardPrice(item, design.priceDisplay, money)}
                               </span>
                             )}
                             {(comboSoldOut || (design.showBadges && !available)) && (

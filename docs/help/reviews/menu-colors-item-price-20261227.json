@@ -1,0 +1,64 @@
+{
+  "files": [
+    {
+      "path": "components/website-v3/WebsiteOrderMenu.tsx",
+      "sha256": "98c3bdfdb983d91f4dfd96ebb010fec3d5d6a8a63eb7f5991ef70697c826642f",
+      "baseSha256": "021c9f6b9d2e9a1fc6382a76df3fd35c468a0ff51f924b33f4a2c10ddbc4eb14",
+      "features": [
+        "menu-subgroups",
+        "combos",
+        "website-navigation",
+        "website-sections",
+        "guest-ordering"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "The new item preference only collapses the displayed range on order cards. No changes to variant selection, availability, checkout, or the other surfaces using this file."
+    },
+    {
+      "path": "lib/types.ts",
+      "sha256": "67066792a8fb38bc2544a79510cb0b135d7f423dce6e81c40069fc7194240896",
+      "baseSha256": "33c1152a1540861a78feec8a40fe1f3ec7f7d529c3be7cbd783b2f39d94c42d8",
+      "features": [
+        "combos",
+        "shared-runtime",
+        "menu-product-photos",
+        "stancer-cash-guarantee",
+        "orders-events",
+        "customers-loyalty-program"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "The new item preference only collapses the displayed range on order cards. No changes to variant selection, availability, checkout, or the other surfaces using this file."
+    },
+    {
+      "path": "lib/websiteOrder.ts",
+      "sha256": "10deee083ce3d123e46af0228fdf04d48fc0227d405df0f6993cebe93ca4f725",
+      "baseSha256": "3d62a1601369840a346152d2901b00d73dd016370379260ce24a1ef67f486588",
+      "features": [
+        "menu-subgroups",
+        "shared-runtime"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "The new item preference only collapses the displayed range on order cards. No changes to variant selection, availability, checkout, or the other surfaces using this file."
+    },
+    {
+      "path": "services/api.ts",
+      "sha256": "33e248c4da51b1fef25e73e56c9d944aeeb63a2babd61a0206b786d029e3ea71",
+      "baseSha256": "b82e586b928f061bb0c8e3025cf2dc89b5e02043ac03a49e37360932b61fe70f",
+      "features": [
+        "combos",
+        "guest-ordering",
+        "guest-ordering-assistant",
+        "guest-account-tracking",
+        "guest-catering",
+        "menu-product-photos",
+        "orders-internal-sumit-checkout",
+        "stancer-cash-guarantee",
+        "orders-events",
+        "customers-loyalty-program",
+        "customers-wallet-studio"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "The new item preference only collapses the displayed range on order cards. No changes to variant selection, availability, checkout, or the other surfaces using this file."
+    }
+  ]
+}

@@ -1,9 +1,22 @@
+import { isByWeight, itemDisplayPriceRange, weightEstimatePrice } from "./cart";
 import { normalizeImageFraming } from "./imageFraming";
 import { websiteMediaUrl } from "./websiteComponents";
 import type { MenuData, MenuGroup, MenuItem } from "./types";
 import type { WebsiteHeader } from "./websiteHeader";
 
 export type WebsiteOrderDesign = ReturnType<typeof normalizeWebsiteOrder>;
+
+/** Formats an order card without changing the selected option or its price. */
+export function websiteOrderCardPrice(
+  item: MenuItem,
+  display: WebsiteOrderDesign["priceDisplay"],
+  money: (amount: number) => string,
+): string {
+  if (isByWeight(item)) return money(weightEstimatePrice(item));
+  const { min, max } = itemDisplayPriceRange(item);
+  if (item.webStartingPriceOnly || display === "starting" || min === max) return money(min);
+  return `${money(min)} – ${money(max)}`;
+}
 
 const orderColorStyles = ["default", "style-1", "style-2", "style-3", "style-4", "style-5", "style-6"] as const;
 
