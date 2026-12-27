@@ -63,6 +63,8 @@ export type MenuItem = {
    *  options; items with sizes derive a range from their option portions. */
   portion?: string;
   price: number;
+  /** On website order cards show the minimum, keeping the full list of sizes in the detail view. */
+  webStartingPriceOnly?: boolean;
   /** Pricing model. 'standard' (default) uses `price`; 'by_weight' derives a
    *  display-only estimate from `pricePerKg` and `estimatedWeightGrams`. The
    *  server stays authoritative — it recomputes the weight estimate at order

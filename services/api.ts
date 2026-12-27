@@ -714,6 +714,7 @@ function _mapCategories(rawCats: Array<{ id: number | string; name?: string; Nam
       pricingMode: item.pricing_mode === 'by_weight' ? 'by_weight' : 'standard',
       pricePerKg: Number(item.price_per_kg ?? 0),
       estimatedWeightGrams: Number(item.estimated_weight_grams ?? 0),
+      webStartingPriceOnly: item.web_starting_price_only === true,
       imageUrl: item.image_url || item.imageUrl,
       imageUrls: Array.isArray(item.image_urls) ? item.image_urls : [],
       groupId: String(c.id),
