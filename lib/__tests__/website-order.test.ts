@@ -475,6 +475,8 @@ test("menu selection scopes items and groups by entry key and survives hidden ca
         }))));
       assert.equal((html.match(/role="tab"/g) ?? []).length, 2);
       const selected = activeEntryKey === second.entryKey ? second : first;
+      assert.match(html, /aria-controls="website-order-menu-panel"/);
+      assert.ok(html.includes('aria-labelledby="website-order-menu-tab-' + selected.entryKey + '"'));
       assert.match(html, new RegExp(`role="tab"[^>]*id="[^"]*tab-${selected.entryKey}"[^>]*aria-selected="true"`));
       assert.match(html, new RegExp(`aria-label="${selected.items[0].name}"`));
       assert.doesNotMatch(html, new RegExp(`aria-label="${selected === first ? "Pizza" : "Burger"}"`));

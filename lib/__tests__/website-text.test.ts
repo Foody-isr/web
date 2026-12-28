@@ -32,6 +32,7 @@ function render(settings = {}, layout = "stacked", sectionType = "text") {
           settings,
           content: {
             title: "Our pastries",
+            image_url: "https://example.org/cover.jpg",
             body: "Freshly prepared",
             cta_text: "Order",
             cta_link: "/order",
@@ -97,4 +98,13 @@ test("text widths apply to both compositions and invalid historical settings fal
   );
   assert.match(other, /max-w-3xl/);
   assert.doesNotMatch(other, /max-width:640px|min-height:560px|py-0/);
+});
+
+test("button layout and donation image visibility follow the editor without losing content", () => {
+  assert.match(render({}, "left_aligned", "button"), /text-align:start/);
+  assert.match(render({}, "centered", "button"), /text-align:center/);
+  assert.match(render({}, "split", "donation"), /data-editor-field="image_url"/);
+  const hidden = render({ show_image_url: false }, "split", "donation");
+  assert.doesNotMatch(hidden, /data-editor-field="image_url"/);
+  assert.match(hidden, /Our pastries/);
 });

@@ -13,7 +13,6 @@ import {
   Fragment,
   useCallback,
   useEffect,
-  useId,
   useMemo,
   useRef,
   useState,
@@ -110,7 +109,9 @@ export function WebsiteOrderMenu({
   const navigation = useRef<HTMLDivElement>(null);
   const categoryLinks = useRef<HTMLElement>(null);
   const subgroupLinks = useRef<HTMLElement>(null);
-  const tabsId = useId();
+  // One order catalogue per restaurant page. Its tab IDs must survive changes
+  // to the surrounding server/client tree when the guest switches menus.
+  const tabsId = 'website-order-' + (restaurant?.id ?? 'menu');
   const navigationHeight = useElementHeight(navigation);
   const [activeAnchor, setActiveAnchor] = useState("");
   const [jump, setJump] = useState<{ id: string } | null>(null);
@@ -505,10 +506,11 @@ export function WebsiteOrderMenu({
           {
             ...(sharedStyle ? orderNavigationColorVariables() : design.cardStyle === "filled" ? categoryBarStyle(false) : {}),
             ...(flatActiveText ? { "--site-menu-active-text": flatActiveText } : {}),
-            ...(woltColors ? {
-              "--order-menu-chrome-surface": "var(--site-menu-bar-background)",
-              "--order-menu-control-bg": "#333333",
-            } : {}),
+            // An explicit bar color takes precedence over the mobile surface tint.
+            ...(woltColors || sharedColorStyle?.menu?.bar_background
+              ? { "--order-menu-chrome-surface": "var(--site-menu-bar-background)" }
+              : {}),
+            ...(woltColors ? { "--order-menu-control-bg": "#333333" } : {}),
             backgroundColor: "var(--order-menu-chrome-surface, var(--cat-current-bg, var(--order-filter-background)))",
           } as CSSProperties
         }
