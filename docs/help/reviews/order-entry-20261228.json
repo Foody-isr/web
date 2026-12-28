@@ -1,0 +1,38 @@
+{
+  "files": [
+    {
+      "path": "app/order/checkout/CheckoutFlow.tsx",
+      "sha256": "90a6262c383329e3d1f8219d7d3a811dc3b481db078f2ebecc57bce1b296b12d",
+      "baseSha256": "0aacc8f0451d188b39eebf81390a493e61d92e0c959c925feec46d183e59e400",
+      "features": [
+        "customers-loyalty-program",
+        "orders-events",
+        "orders-internal-sumit-checkout",
+        "stancer-cash-guarantee"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "The cart requests missing fulfillment choices for browsing guests and preserves the confirmed service. Loyalty, event management, internal checkout, payment methods and guarantee policy do not change."
+    },
+    {
+      "path": "components/OrderExperience.tsx",
+      "sha256": "cbc1d97c27f6666e0e51de4dfb464a8760b089ae4a0553806a6c25c6f9f22387",
+      "baseSha256": "6485a1a4dbc44d82e2b82fd398e7deb0aa07645f8cc86254b9d9b56c21ab009e",
+      "features": [
+        "combos",
+        "orders-events"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "Only the entry presentation and access to the existing fulfillment controls change. Combo configuration, pricing, contents and order event handling stay the same."
+    },
+    {
+      "path": "lib/websiteOrder.ts",
+      "sha256": "ebbf588b50a2e8ac82e3ece0b53e024d987deb143b37db93258b01dfc45ad251",
+      "baseSha256": "10deee083ce3d123e46af0228fdf04d48fc0227d405df0f6993cebe93ca4f725",
+      "features": [
+        "menu-subgroups"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "Only the normalized arrival choice and guest arrival labels change. Subgroup navigation, display preferences and catalogue structure stay the same."
+    }
+  ]
+}

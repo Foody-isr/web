@@ -183,7 +183,7 @@ test("page-local order controls round-trip through the public page contract", ()
     caps: true,
     weight: "semibold",
   });
-  assert.equal(design.promptOnEntry, false);
+  assert.equal(design.entry, "menu");
 });
 
 test("compact row settings round-trip without changing legacy presentation defaults", () => {
@@ -351,7 +351,7 @@ test("Mamie-style colors and shapes survive the page contract without changing o
   assert.equal(design.stickyCategories, true);
   assert.equal(design.showAvailabilityFilter, false);
   assert.equal(design.itemTitleText.style, "inherit");
-  assert.equal(design.promptOnEntry, false);
+  assert.equal(design.entry, "menu");
   assert.deepEqual(source, before);
   for (const key of [
     "card_background",
@@ -644,4 +644,13 @@ test("category spacing accepts zero and clamps invalid or excessive settings", (
   assert.equal(normalizeWebsiteOrder({category_gap: "invalid"}).categoryGap, 20);
   assert.equal(normalizeWebsiteOrder({category_spacing: -4}).categorySpacing, 0);
   assert.equal(normalizeWebsiteOrder({category_spacing: 500}).categorySpacing, 160);
+});
+
+test("legacy pages keep their entry while an explicit menu preference never prompts", () => {
+  assert.equal(normalizeWebsiteOrder({}).entry, "modal");
+  assert.equal(normalizeWebsiteOrder({ prompt_on_entry: false }).entry, "menu");
+  const legacy = { choose_before_menu: true, prompt_on_entry: true };
+  assert.equal(normalizeWebsiteOrder(legacy).entry, "choice");
+  assert.equal(normalizeWebsiteOrder(legacy, false).entry, "modal");
+  assert.equal(normalizeWebsiteOrder({ choose_before_menu: true, prompt_on_entry: false }, false).entry, "menu");
 });

@@ -279,7 +279,7 @@ export function OrderDetailsModal({
 
   if (website) {
     const waiting = schedulingLoading || batchLoading;
-    const compact = !!websiteDesign?.chooseBeforeMenu && !!anchor;
+    const compact = websiteDesign?.entry === "choice" && !!anchor;
     const canOrderNow = immediateServiceOpen && !immediateUnavailable;
     const hasTimingChange = when === "now" ? !!initialSchedulingIntent :
       scheduledFor !== initialSchedulingIntent?.scheduledFor || selectedSlot?.start !== initialSchedulingIntent?.selectedSlot.start || selectedSlot?.end !== initialSchedulingIntent?.selectedSlot.end;

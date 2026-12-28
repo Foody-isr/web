@@ -393,7 +393,7 @@ test("adding items and the restaurant logo return from checkout to its source me
     else {
       if (action === "edit-order") {
         await page.locator(".commerce-order-details summary").click();
-        await page.locator(".commerce-edit").click();
+        await page.getByRole("link", { name: "Edit Order", exact: true }).click();
       } else await page.locator('.commerce-header a[href^="/order/cart"]').click();
       const cart = page.locator("dialog.commerce-cart-overlay[open]");
       await expect(cart).toBeVisible();
@@ -401,6 +401,7 @@ test("adding items and the restaurant logo return from checkout to its source me
     }
     await expect(page).toHaveURL(/\/r\/synthetic\/menu\?type=pickup&browse=1$/);
     await expect(page.locator(".website-order-menu")).toBeVisible();
+    await expect(page.locator(".website-fulfillment-dialog[open], .website-order-entry")).toHaveCount(0);
     await expect(page.locator("dialog.commerce-cart-overlay[open]")).toHaveCount(0);
     await expect(page.locator(".commerce-checkout-columns")).toHaveCount(0);
   }
@@ -563,7 +564,8 @@ test("item editing and nested dialogs keep the cart open, and backdrop dismissal
   });
   await cart.locator("button.commerce-fulfillment-row:visible").first().click();
   await expect(fulfillment).toBeVisible();
-  await fulfillment.getByRole("button", { name: "Order without an account" }).click();
+  await expect(fulfillment.getByRole("button", { name: "Order without an account" })).toHaveCount(0);
+  await expect(fulfillment.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
   await fulfillment.locator(".website-view-menu").click();
   await expect(fulfillment).toHaveCount(0);
   await expect(cart).toBeVisible();

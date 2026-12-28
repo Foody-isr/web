@@ -21,7 +21,7 @@ export function websiteOrderCardPrice(
 const orderColorStyles = ["default", "style-1", "style-2", "style-3", "style-4", "style-5", "style-6"] as const;
 
 /** Normalizes page-local menu design without changing restaurant fulfillment rules. */
-export function normalizeWebsiteOrder(value: unknown) {
+export function normalizeWebsiteOrder(value: unknown, bothServices = true) {
   const source =
     value && typeof value === "object" && !Array.isArray(value)
       ? (value as Record<string, unknown>)
@@ -210,8 +210,7 @@ export function normalizeWebsiteOrder(value: unknown) {
     showTitle: bool("show_title", false),
     showFulfillment: bool("show_fulfillment"),
     fulfillmentScroll,
-    promptOnEntry: bool("prompt_on_entry"),
-    chooseBeforeMenu: serviceFirst,
+    entry: serviceFirst && bothServices ? "choice" as const : bool("prompt_on_entry") ? "modal" as const : "menu" as const,
     mobileHeaderLayout: choice("mobile_header_layout", ["standard", "compact"], serviceFirst ? "compact" : "standard"),
     mobileHeaderColorStyle: choice("mobile_header_color_style", orderColorStyles, "default"),
     fulfillmentPanels: bool("fulfillment_panels", serviceFirst),
@@ -344,6 +343,10 @@ const copy = {
     address: "Enter delivery address",
     addressField: "Delivery address",
     view: "View menu",
+    browseMenu: "View menu without choosing",
+    checkAddress: "Check my address",
+    deliveryQuestion: "Where should we deliver?",
+    checkDelivery: "Check delivery",
     confirmPickup: "Confirm pickup",
     confirmDelivery: "Confirm address",
     update: "Update changes",
@@ -402,6 +405,10 @@ const copy = {
     address: "Saisir l’adresse de livraison",
     addressField: "Adresse de livraison",
     view: "Voir le menu",
+    browseMenu: "Voir la carte sans choisir",
+    checkAddress: "Vérifier mon adresse",
+    deliveryQuestion: "Où souhaitez-vous être livré ?",
+    checkDelivery: "Vérifier la livraison",
     confirmPickup: "Confirmer le retrait",
     confirmDelivery: "Confirmer l’adresse",
     update: "Enregistrer les modifications",
@@ -459,6 +466,10 @@ const copy = {
     address: "הזינו כתובת למשלוח",
     addressField: "כתובת למשלוח",
     view: "הצגת תפריט",
+    browseMenu: "צפייה בתפריט בלי לבחור",
+    checkAddress: "בדיקת הכתובת שלי",
+    deliveryQuestion: "לאן לשלוח את ההזמנה?",
+    checkDelivery: "בדיקת אפשרות משלוח",
     confirmPickup: "אישור האיסוף",
     confirmDelivery: "אישור הכתובת",
     update: "עדכון השינויים",

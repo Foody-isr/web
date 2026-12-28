@@ -747,13 +747,47 @@ for (const [locale, pickup, guest, confirm] of [
 test("opening the assistant from a browsing-only menu resumes after choosing a service", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/r/49011/order?browse=1&lang=fr");
-  await page.getByRole("button", { name: "Assistant de commande", exact: true }).click();
+  await page.getByRole("button", { name: "Assistant de commande", exact: true }).press("Enter");
   const chooser = page.locator(".website-entry-dialog[open]");
   await expect(chooser).toBeVisible();
   await expect(page.getByRole("dialog", { name: "Assistant de commande" })).toHaveCount(0);
-  const confirm = chooser.getByRole("button", { name: "Enregistrer les modifications", exact: true });
+  const confirm = chooser.getByRole("button", { name: "Confirmer le retrait", exact: true });
   await confirm.click();
   const assistant = page.getByRole("dialog", { name: "Assistant de commande" });
   await expect(assistant.getByRole("heading", { name: "Qu’est-ce qu’on emporte ?" })).toBeVisible();
   await expect(assistant.getByText("À emporter", { exact: true })).toBeVisible();
+});
+
+for (const width of [390, 1280]) {
+  test(`menu first allows delivery-only batch browsing before an address (${width})`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 840 });
+    await page.route("**/api/customer-auth/**", route => route.fulfill({ status: 401, json: {} }));
+    await page.goto("/r/49013/order?lang=fr");
+    const address = page.getByRole("button", { name: /Vérifier mon adresse/ });
+    const popup = page.locator(".website-entry-dialog[open]");
+    await expect(address).toBeVisible();
+    await expect(popup).toHaveCount(0);
+    await page.getByRole("button", { name: "Demo sandwich", exact: true }).click();
+    await page.locator('[data-item-part="add"]:visible').click();
+    const count = page.locator(".website-cart-dock .website-cart-count");
+    await expect(count).toHaveText(/^1\b/);
+    await address.click();
+    await expect(popup).toBeVisible();
+    await expect(popup.getByRole("tab")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(count).toHaveText(/^1\b/);
+    await page.locator(".website-cart-dock button:visible").click();
+    await expect(page.locator(".commerce-cart-action").getByRole("button", { name: "Saisir l’adresse de livraison" })).toBeVisible({ timeout: 15000 });
+  });
+}
+
+test("the full-screen choice can be skipped without selecting a service", async ({ page }) => {
+  await page.goto("/r/49009/order?lang=fr");
+  const browse = page.getByRole("button", { name: "Voir la carte sans choisir" });
+  await browse.click();
+  await expect(page).toHaveURL(/browse=1/);
+  await expect(page.locator(".website-order-menu")).toBeVisible();
+  await expect(page.locator(".website-entry-dialog[open]")).toHaveCount(0);
+  await page.goBack();
+  await expect(browse).toBeVisible();
 });
