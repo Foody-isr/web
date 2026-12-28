@@ -238,14 +238,14 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
     pageSlug,
     !previewMode,
   );
-  const sourceOrderDesign = normalizeWebsiteOrder(sourceOrderPage?.appearance_overrides.website_order);
+  const sourceOrderDesign = normalizeWebsiteOrder(sourceOrderPage?.appearance_overrides.website_order, rules?.canChooseMode);
   const entrySelection = useWebsiteOrderStore(state => state.selections[restaurantId]);
   const websiteShopping = (!previewMode && !preparedMode) && !tableId && orderType !== "dine_in";
   const pageModeConfirmed = Boolean(sourceOrderPage && entrySelection?.cataloguePage === sourceOrderPage.slug && entrySelection.orderType === orderType);
-  const catalogueMode = websiteShopping && (!sourceOrderPage || sourceOrderDesign.chooseBeforeMenu) &&
+  const catalogueMode = websiteShopping && (!sourceOrderPage || sourceOrderDesign.entry === "choice") &&
     (searchParams.get("service") === orderType || pageModeConfirmed) ? orderType : undefined;
-  const needsServiceChoice = websiteShopping && sourceOrderDesign.chooseBeforeMenu &&
-    rules?.canChooseOnMenu === true && rules.canChooseMode && !catalogueMode;
+  const needsServiceChoice = websiteShopping && rules?.canChooseOnMenu === true && rules.canChooseMode &&
+    (sourceOrderDesign.entry === "choice" ? !catalogueMode : sourceOrderDesign.entry === "menu" && searchParams.get("browse") === "1" && !entrySelection);
   const waitingForOrderPage = websiteShopping && searchParams.get("browse") === "1" && orderPagePending;
 
   // The rate shown to the guest is the restaurant's own — a tax breakdown is a
@@ -2663,9 +2663,9 @@ function CheckoutContent({ reviewCart, onContinueShopping, initialRestaurant }: 
           const cataloguePage = sourceOrderPage?.slug || pageSlug || "order";
           useWebsiteOrderStore.getState().select(restaurantId, {
             ...selection,
-            ...((catalogueMode || needsServiceChoice) && { cataloguePage }),
+            ...((catalogueMode || (needsServiceChoice && sourceOrderDesign.entry === "choice")) && { cataloguePage }),
           });
-          handleOrderDetailsConfirm(selection.orderType, selection.schedulingIntent ?? null, needsServiceChoice);
+          handleOrderDetailsConfirm(selection.orderType, selection.schedulingIntent ?? null, needsServiceChoice && sourceOrderDesign.entry === "choice");
           if (cartAddressRejected) setCalendarRetry(value => value + 1);
           setFulfillmentOpen(false);
         }}

@@ -49,6 +49,7 @@ export function WebsiteFulfillmentDialog({
   fixedMode,
   anchor,
   editing = false,
+  arrival = false,
   skipIntro = false,
   step = false,
 }: {
@@ -67,6 +68,7 @@ export function WebsiteFulfillmentDialog({
   fixedMode?: WebsiteOrderSelection["orderType"];
   anchor?: HTMLElement | null;
   editing?: boolean;
+  arrival?: boolean;
   skipIntro?: boolean;
   step?: boolean;
 }) {
@@ -100,14 +102,14 @@ export function WebsiteFulfillmentDialog({
   const accountLabel = customer?.name || customer?.email;
   const profile = useCustomerCheckoutProfile(String(restaurant.id), open && accountAccess);
   const [guestContinued, setGuestContinued] = useState(!!(selection.address?.trim() || selection.addressSelection || selection.schedulingIntent));
-  const offerSignIn = restaurant.websiteConfig?.checkoutConfig?.offer_sign_in !== false;
-  const direct = step || skipIntro || (design.chooseBeforeMenu && !!fixedMode);
+  const offerSignIn = design.entry !== "menu" && restaurant.websiteConfig?.checkoutConfig?.offer_sign_in !== false;
+  const direct = step || skipIntro || (design.entry === "choice" && !!fixedMode);
   const entryAccount = !direct || step;
   const showSignedIn = entryAccount && accountAccess && !preview && customerStatus === "authenticated";
   const offerAccountAccess = entryAccount && (accountAccess || preview) && (preview || customerStatus !== "authenticated");
   const showAccountChoice = offerAccountAccess && offerSignIn && !guestContinued && !signingOut;
   const showOptionalSignIn = offerAccountAccess && (!offerSignIn || (step && guestContinued));
-  const fulfillmentTitle = type === "delivery" ? copy.addressField : copy.pickupTitle;
+  const fulfillmentTitle = type === "delivery" ? (arrival ? copy.deliveryQuestion : copy.addressField) : copy.pickupTitle;
   const addressEdited = useRef(false);
   const [editingSavedAddress, setEditingSavedAddress] = useState(false);
   const initialDate = selection.schedulingIntent?.scheduledFor;
@@ -148,7 +150,10 @@ export function WebsiteFulfillmentDialog({
       setRequestedIntent(initialDate && initialStart && initialEnd ? {scheduledFor: initialDate, selectedSlot: {start: initialStart, end: initialEnd}} : null);
       setScheduleRequested(!!initialDate);
       if (isDesktopPanel(anchor)) node.show();
-      else node.showModal();
+      else {
+        node.showModal();
+        node.querySelector<HTMLButtonElement>(".website-fulfillment-close")?.focus({ preventScroll: true });
+      }
     } else if (!open) {
       generation.current++;
       node?.close();
@@ -454,9 +459,11 @@ export function WebsiteFulfillmentDialog({
               busy || !timingReady || paused || (type === "delivery" && (delivery.isPending || delivery.isFetching || delivery.isError || !delivery.data?.deliverable)) || (type === "pickup" ? !restaurant.pickupEnabled : !address.trim())
             }
           >
-            {checkingDelivery ? copy.checking : editing ? copy.update : type === "delivery" ? showSavedAddress ? t("entrySavedDeliveryUse") : copy.confirmDelivery : copy.confirmPickup}
+            {checkingDelivery ? copy.checking : editing ? copy.update : type === "pickup" ? copy.confirmPickup
+              : showSavedAddress ? t("entrySavedDeliveryUse") : arrival ? copy.checkDelivery : copy.confirmDelivery}
           </button>
         </div>}
+        {arrival && <button type="button" className="website-browse-menu" onClick={onClose}>{copy.browseMenu}</button>}
       </form>
   );
 
@@ -469,6 +476,7 @@ export function WebsiteFulfillmentDialog({
       onCancel={onClose}
       aria-labelledby={titleId}
       className="website-fulfillment-dialog website-entry-dialog"
+      data-arrival={arrival || undefined}
       data-panel={design.fulfillmentPanels && !!anchor || undefined}
       data-address-autocomplete={!showAccountChoice && type === "delivery" && !!autocomplete.data?.enabled}
       data-address-searching={searchingAddress}

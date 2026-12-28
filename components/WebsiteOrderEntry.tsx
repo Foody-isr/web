@@ -11,9 +11,9 @@ import type { WebsiteOrderSelection } from "@/store/useWebsiteOrderStore";
 type Mode = WebsiteOrderSelection["orderType"];
 const languages = { fr: "Français", he: "עברית", en: "English" } as const;
 
-/** A dedicated storefront step that offers only the restaurant's available services. */
-export function WebsiteOrderEntry({ modes, onChoose }: {
-  modes: readonly Mode[];
+/** Offers both services and a direct path to the catalogue. */
+export function WebsiteOrderEntry({ onChoose, onBrowse }: {
+  onBrowse: () => void;
   onChoose: (mode: Mode) => void;
 }) {
   const { locale } = useI18n();
@@ -24,13 +24,14 @@ export function WebsiteOrderEntry({ modes, onChoose }: {
         {copy.startOrder}
       </h1>
       <div className="website-order-entry-options">
-        {(["delivery", "pickup"] as const).filter(mode => modes.includes(mode)).map(mode => (
+        {(["delivery", "pickup"] as const).map(mode => (
             <button type="button" key={mode} onClick={() => onChoose(mode)}>
               <ServiceIllustration mode={mode} />
               <strong style={roleTextStyle("orderEntryOption", "clamp(1.0625rem, 3vw, 2.375rem)", "body", 700, "none", "currentColor")}>{copy[mode]}</strong>
             </button>
         ))}
       </div>
+      <button type="button" className="website-browse-menu" onClick={onBrowse}>{copy.browseMenu}</button>
     </section>
   );
 }

@@ -208,7 +208,8 @@ export function OrderExperience({
     [entries, activeEntryKey]
   );
   const isWebsiteOrder = (websiteOrder !== undefined && !isTableOrder);
-  const websiteDesign = useMemo(() => normalizeWebsiteOrder(websiteOrder), [websiteOrder]);
+  const bothServices = restaurant.deliveryEnabled && restaurant.pickupEnabled;
+  const websiteDesign = useMemo(() => normalizeWebsiteOrder(websiteOrder, bothServices), [websiteOrder, bothServices]);
   const websiteCopy = websiteOrderCopy(locale);
   const storedWebsiteSelection = useWebsiteOrderStore(state => state.selections[restaurantId]);
   const [previewWebsiteSelection, setPreviewWebsiteSelection] = useState<typeof storedWebsiteSelection | undefined>();
@@ -320,14 +321,17 @@ export function OrderExperience({
   const rules = websiteFulfillmentRules({...restaurant, websiteConfig: themeConfig ?? restaurant.websiteConfig});
   const [requestedOrderType, setOrderType] = useState<OrderType>(initialOrderType);
   const websiteOrderingOpen = websiteOrderingAvailable(restaurant);
-  const serviceFirst = isWebsiteOrder && websiteDesign.chooseBeforeMenu && rules.canChooseOnMenu && rules.canChooseMode;
-  const browsing = !isPreview && searchParams.get("browse") === "1";
+  const serviceFirst = isWebsiteOrder && websiteDesign.entry === "choice" && rules.canChooseOnMenu;
+  const browsing = isPreview ? previewBrowsing : searchParams.get("browse") === "1";
   const catalogueMode = serviceFirst && websiteSelection?.cataloguePage === (pageSlug ?? "order") &&
     (isPreview || browsing || searchParams.get("service") === websiteSelection.orderType) && rules.modes.includes(websiteSelection.orderType)
     ? websiteSelection.orderType : undefined;
   const browsingWithoutService = serviceFirst && browsing && !catalogueMode;
   const dedicatedCatalogue = Boolean(catalogueMode) || browsingWithoutService;
-  const choosingService = serviceFirst && (isPreview ? previewEntry || (previewBrowsing && !catalogueMode) : websiteOrderingOpen && !dedicatedCatalogue);
+  const choosingService = isPreview
+    ? previewEntry && !dedicatedCatalogue
+    : serviceFirst && websiteOrderingOpen && !dedicatedCatalogue;
+  const promptOnEntry = websiteDesign.entry === "modal" && rules.canChooseOnMenu;
   const requestedService = isPreview ? previewService : searchParams.get("fulfillment");
   const pendingService = choosingService && (requestedService === "pickup" || requestedService === "delivery") && rules.modes.includes(requestedService)
     ? requestedService : null;
@@ -401,8 +405,8 @@ export function OrderExperience({
     if ((serviceFirst || !isWebsiteOrder || isPreview) || !websiteOrderingOpen || entryPrompted.current === restaurantId) return;
     entryPrompted.current = restaurantId;
     if (websiteSelection && (websiteSelection.orderType === "pickup" ? restaurant.pickupEnabled : restaurant.deliveryEnabled)) setOrderType(websiteSelection.orderType);
-    else if (!browsing && rules.canChooseOnMenu && websiteDesign.promptOnEntry && (restaurant.pickupEnabled || restaurant.deliveryEnabled)) setWebsiteEntryOpen(true);
-  }, [serviceFirst, browsing, isWebsiteOrder, isPreview, restaurantId, websiteSelection, websiteDesign.promptOnEntry, restaurant.pickupEnabled, restaurant.deliveryEnabled, rules.canChooseOnMenu, websiteOrderingOpen]);
+    else if (!browsing && promptOnEntry) setWebsiteEntryOpen(true);
+  }, [serviceFirst, browsing, isWebsiteOrder, isPreview, restaurantId, websiteSelection, promptOnEntry, websiteOrderingOpen]);
 
   // Check what order types are enabled (not necessarily open)
   const pickupEnabled = restaurant.pickupEnabled;
@@ -869,17 +873,17 @@ export function OrderExperience({
       const isInteractive = document.documentElement.dataset.websiteEditor === "preview";
       const enteringPreview = isInteractive && !interactivePreview.current;
       interactivePreview.current = isInteractive;
-      setPreviewBrowsing(isInteractive);
+      if (!isInteractive || enteringPreview) setPreviewBrowsing(false);
       const dialog = document.documentElement.dataset.websiteOrderDialog;
       const service = dialog === "pickup" || dialog === "delivery" ? dialog : null;
       const entryPreview = dialog === "entry" || service !== null;
-      setPreviewEntry(!isInteractive && entryPreview);
+      setPreviewEntry(isInteractive ? serviceFirst : entryPreview);
       if (isInteractive) {
         if (enteringPreview) setPreviewService(null);
         if (enteringPreview && serviceFirst) {
           setPreviewWebsiteSelection(undefined);
           setWebsiteEntryOpen(false);
-        } else if (enteringPreview && rules.canChooseOnMenu && websiteDesign.promptOnEntry && (restaurant.pickupEnabled || restaurant.deliveryEnabled)) {
+        } else if (enteringPreview && promptOnEntry) {
           setPreviewWebsiteSelection(undefined);
           setWebsiteEntryOpen(true);
         }
@@ -894,7 +898,7 @@ export function OrderExperience({
     syncOrderPreview();
     window.addEventListener("foody:website-order-preview", syncOrderPreview);
     return () => window.removeEventListener("foody:website-order-preview", syncOrderPreview);
-  }, [builderPreview, isWebsiteOrder, entries, serviceFirst, websiteDesign.promptOnEntry, restaurant.pickupEnabled, restaurant.deliveryEnabled, rules.canChooseOnMenu]);
+  }, [builderPreview, isWebsiteOrder, entries, serviceFirst, promptOnEntry]);
   useEffect(() => {
     const itemId = searchParams.get("item");
     if (!itemId) return;
@@ -1290,6 +1294,8 @@ export function OrderExperience({
     }
   };
 
+  const choosingOnMenu = websiteDesign.entry === "menu" && rules.canChooseOnMenu && !websiteSelection &&
+    !rules.modes.some(mode => mode === searchParams.get("type"));
   const startCheckout = () => {
     if (isPreview) return; // view-only preview: checkout is disabled
     // Continuing from the mini-cart ends the assistant visit. A later click in the cart must not reopen it.
@@ -1300,7 +1306,7 @@ export function OrderExperience({
       orderType,
       pageSlug: canonicalPageSlug,
       ...(lockedMode && { service: lockedMode }),
-      ...(browsing && { browse: "1" }),
+      ...((browsing || (choosingOnMenu && rules.canChooseMode)) && { browse: "1" }),
       ...(tableId && { tableId }),
       ...(sessionId && { sessionId }),
       ...(schedulingIntent && {
@@ -1395,7 +1401,8 @@ export function OrderExperience({
     if (isPreview) {
       setPreviewWebsiteSelection(undefined);
       setPreviewService(null);
-      setPreviewBrowsing(true);
+      setPreviewBrowsing(false);
+      setPreviewEntry(true);
       return;
     }
     const url = new URL(window.location.href);
@@ -1441,8 +1448,8 @@ export function OrderExperience({
     ? [websiteSelection.address, websiteSelection.addressSelection?.city].filter(Boolean).join(", ") : undefined;
   const serviceControls = isWebsiteOrder && !browsingWithoutService && (websiteDesign.showFulfillment || headingMode) && (pickupEnabled || deliveryEnabled) ? (
     <WebsiteServiceBar
-      location={(orderType === "delivery"
-        ? deliveryAddress ? `${websiteCopy.deliveryTo} ${deliveryAddress}` : websiteCopy.delivery
+      location={choosingOnMenu && rules.canChooseMode ? websiteCopy.chooseMode : (orderType === "delivery"
+        ? deliveryAddress ? `${websiteCopy.deliveryTo} ${deliveryAddress}` : choosingOnMenu ? `${websiteCopy.delivery} · ${websiteCopy.checkAddress}` : websiteCopy.delivery
         : `${websiteCopy.pickupAt} ${restaurant.address || restaurant.name}`)}
       locationLabel={websiteCopy.change}
       time={(scheduledLabel ?? (restaurant.batchFulfillmentEnabled ? batchInlineStatus || t("preOrder")
@@ -1505,6 +1512,18 @@ export function OrderExperience({
       window.scrollTo(0, 0);
     }
   };
+  const browseMenu = () => {
+    if (isPreview) {
+      setPreviewBrowsing(true);
+      return;
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.delete("fulfillment");
+    url.searchParams.delete("service");
+    url.searchParams.set("browse", "1");
+    window.history.pushState(null, "", url);
+    window.scrollTo(0, 0);
+  };
   const chooseService = (mode: WebsiteOrderSelection["orderType"]) => {
     if (isPreview) setPreviewService(mode);
     else {
@@ -1524,9 +1543,10 @@ export function OrderExperience({
   const fulfillmentDialog = isWebsiteOrder && <WebsiteFulfillmentDialog
     key={fulfillmentKey} step={pendingService !== null}
     preview={isPreview} accountAccess={!isPreview}
+    arrival={promptOnEntry && !fulfillmentAnchor && !websiteSelection}
     open={(choosingService ? pendingService !== null : websiteEntryOpen) && canOpenWebsiteFulfillment && rules.canChooseOnMenu}
     restaurant={restaurant} design={websiteDesign} fixedMode={fixedServiceMode} skipIntro={editingServiceMode}
-    anchor={websiteDesign.fulfillmentPanels ? fulfillmentAnchor : null} editing={!choosingService && websiteDesign.fulfillmentPanels}
+    anchor={websiteDesign.fulfillmentPanels ? fulfillmentAnchor : null} editing={!choosingService && !!websiteSelection && websiteDesign.fulfillmentPanels}
     selection={browsingWithoutService || pendingService && pendingService !== websiteSelection?.orderType
       ? { orderType: fulfillmentMode }
       : { orderType: fulfillmentMode, address: websiteSelection?.address, addressSelection: websiteSelection?.addressSelection, schedulingIntent }}
@@ -1582,7 +1602,7 @@ export function OrderExperience({
           onCart={startCheckout} onFulfillment={openLocation}
           orderActions={{ ...orderActions, mobileCatalogue: undefined, compact: true, searchPlacement: "hidden", hideCart: true }} />
         <div className="website-order-start-content" style={entryStyle}>
-          {pendingService ? fulfillmentDialog : <WebsiteOrderEntry modes={rules.modes} onChoose={chooseService} />}
+          {pendingService ? fulfillmentDialog : <WebsiteOrderEntry onChoose={chooseService} onBrowse={browseMenu} />}
           {!pendingService && beforeMenu}
         </div>
         <InfoScreen open={infoScreenOpen} onClose={() => setInfoScreenOpen(false)} restaurant={restaurant} orderType={fulfillmentMode} />
