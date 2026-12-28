@@ -266,7 +266,7 @@ export function SquareContentSection({ section, restaurant }: SectionProps) {
         className={`grid gap-6 ${section.layout === "split" ? "md:grid-cols-2 text-start" : type === "text" ? "" : "max-w-3xl mx-auto"}`}
       >
         <div className="space-y-4">
-          {type === "donation" && websiteMediaUrl(c.image_url) && (
+          {type === "donation" && s.show_image_url !== false && websiteMediaUrl(c.image_url) && (
             <div
               data-editor-field="image_url"
               role="img"
@@ -295,7 +295,7 @@ export function SquareContentSection({ section, restaurant }: SectionProps) {
         ...bg.style,
         ...(type === "text" ? { minHeight: textHeight, overflowWrap: "anywhere" } : {}),
         textAlign:
-          s.text_alignment === "left"
+          (type === "button" && section.layout === "left_aligned") || s.text_alignment === "left"
             ? "start"
             : s.text_alignment === "right"
               ? "end"

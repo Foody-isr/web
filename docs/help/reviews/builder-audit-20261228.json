@@ -1,0 +1,53 @@
+{
+  "files": [
+    {
+      "path": "app/globals.css",
+      "sha256": "318783928487422753478ac39164c7b144dbe663c9d58e6e6c665ad618479da3",
+      "baseSha256": "1b7b13f34d4f37f118ed4d4c19d26dd15578796db5b0d88488257594bca9bfd5",
+      "features": [
+        "guest-ordering"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "The category row now respects the spacing chosen in the editor for two mobile styles. The shopping steps, menu actions, payment, navigation destinations and ordering requirements remain unchanged."
+    },
+    {
+      "path": "components/ItemModal.tsx",
+      "sha256": "751b9006dc0df2850c0f75b2ac328b2904bbb469bbe70c7593f775dc0e69739d",
+      "baseSha256": "06e860cdbddbfee80fa03a1c74fda43f79280768944719a56dec2313be82ca57",
+      "features": [
+        "menu-categories-and-items",
+        "menu-creating-a-menu-item",
+        "menu-ingredients-and-portions",
+        "menu-menus-and-groups",
+        "menu-variants-and-sizes",
+        "menu-modifiers",
+        "guest-ordering",
+        "menu-product-photos"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "Website item details now honor the configured width and corner radius. Product setup, options, prices, portion measures, images, item availability and guest ordering actions are unchanged."
+    },
+    {
+      "path": "components/sections/MenuHighlightsSection.tsx",
+      "sha256": "31cc5d4e73ab7af5ecadc66d2ae5f5c5bcdb86651720567bdb8fc19e3c38beb8",
+      "baseSha256": "0b639f95edb3ac4516b6811a3ec52476e934b477c33c52a8304a0244493d9307",
+      "features": [
+        "menu-variants-and-sizes"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "The featured items section applies the editor typography to its link. Item selection, variants and the link destination have not changed."
+    },
+    {
+      "path": "components/website-v3/WebsiteOrderMenu.tsx",
+      "sha256": "278bc2e957ea482ac8736001eb49f889d48cc9850115200b52a07dd1a19f1f43",
+      "baseSha256": "98c3bdfdb983d91f4dfd96ebb010fec3d5d6a8a63eb7f5991ef70697c826642f",
+      "features": [
+        "menu-subgroups",
+        "combos",
+        "guest-ordering"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "The bar now preserves its explicit color and the selected tab stays associated with its panel. Menu assignment, group membership, combo composition, tap behavior and order submission remain unchanged."
+    }
+  ]
+}

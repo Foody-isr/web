@@ -483,6 +483,7 @@ export function MenuHighlightsSection({ section, restaurant, appHome }: SectionP
             <Link
               data-editor-field="cta_text"
               className="website-featured-button"
+              style={getFieldStyle(settings, "cta")}
               href={websiteContentUrl(content.cta_link) || orderUrl}
             >
               {content.cta_text}

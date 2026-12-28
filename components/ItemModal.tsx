@@ -563,7 +563,7 @@ export function ItemModal({ initialLine, initialQuantity = 1, confirmLabel, item
             data-item-layout={websiteDesign?.itemLayout}
             data-has-image={embedded ? undefined : !websiteDesign || photos.length > 0}
             role="dialog" aria-modal="true" aria-label={itemName}
-            className={`${websiteDesign ? "website-item-dialog" : "carte-text"} relative bg-[var(--surface)] w-full overflow-hidden shadow-2xl flex flex-col ${embedded ? "max-h-[72%] !rounded-t-2xl" : "h-[100dvh] sm:h-auto sm:max-h-[92vh] sm:max-w-lg sm:rounded-3xl"}`}
+            className={`${websiteDesign ? "website-item-dialog" : "carte-text"} relative bg-[var(--surface)] w-full overflow-hidden shadow-2xl flex flex-col ${embedded ? "max-h-[72%] !rounded-t-2xl" : `h-[100dvh] sm:h-auto sm:max-h-[92vh] ${websiteDesign ? "" : "sm:max-w-lg sm:rounded-3xl"}`}`}
             dir={direction}
           >
             {/* Drag handle — visible affordance AND a generous always-drag
