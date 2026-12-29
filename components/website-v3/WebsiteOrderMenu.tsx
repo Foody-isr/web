@@ -52,6 +52,9 @@ import {
   websiteOrderBranches,
   websiteOrderMenus,
   websiteItemAvailable,
+  boutiqueLabel,
+  boutiquePrice,
+  isBoutiqueOrder,
   websiteOrderCopy,
   type WebsiteOrderDesign,
 } from "@/lib/websiteOrder";
@@ -95,9 +98,15 @@ export function WebsiteOrderMenu({
 }) {
   const { locale, t, direction } = useI18n();
   const { menuLocale } = useMenuLanguage();
-  const { money } = useCurrency();
+  const { money, symbol } = useCurrency();
   const copy = websiteOrderCopy(locale);
   const { config } = useResolvedTheme();
+  const boutique = isBoutiqueOrder(config);
+  const label = (value: MenuGroup | MenuItem) => {
+    const name = tField(value, "name", menuLocale);
+    return boutique ? boutiqueLabel(name) : name;
+  };
+  const cardPrice = boutique ? (amount: number) => boutiquePrice(amount, symbol) : money;
   const colorStyle = sectionSiteColorId(
     config?.customPalette,
     design.colorStyle,
@@ -361,7 +370,7 @@ export function WebsiteOrderMenu({
         };
   const categoryTitle = (group: MenuGroup) => {
     if (!design.showCategoryTitles) return null;
-    const name = tField(group, "name", menuLocale);
+    const name = label(group);
     if (design.categoryTitleText.style === "inherit") {
       return (
         <CategoryBanner
@@ -592,7 +601,7 @@ export function WebsiteOrderMenu({
                     aria-current={activeBranch?.id === link.id ? "location" : undefined}
                     onClick={(event) => followGroupLink(event, link.id)}
                   >
-                    {tField(link.group, "name", menuLocale)}
+                    {label(link.group)}
                   </a>
                 ))}
               </div>
@@ -669,7 +678,7 @@ export function WebsiteOrderMenu({
                     <Fragment key={item.id}>
                       <div className="website-order-choice" data-combo-picked={count > 0 ? true : undefined}>
                       <button
-                        aria-label={tField(item, "name", menuLocale)}
+                        aria-label={label(item)}
                         onClick={() => onSelect(item)}
                         disabled={!available || (!!comboSelection && (!eligible || comboSoldOut))}
                         aria-pressed={comboSelection && eligible ? count > 0 : undefined}
@@ -704,7 +713,7 @@ export function WebsiteOrderMenu({
                                   "var(--order-card-title)",
                                 )}
                               >
-                                {tField(item, "name", menuLocale)}
+                                {label(item)}
                               </strong>
                             )}
                             {design.showPortions && portion && (
@@ -740,7 +749,7 @@ export function WebsiteOrderMenu({
                                   "var(--order-card-price)",
                                 )}
                               >
-                                {websiteOrderCardPrice(item, design.priceDisplay, money)}
+                                {websiteOrderCardPrice(item, design.priceDisplay, cardPrice)}
                               </span>
                             )}
                             {(comboSoldOut || (design.showBadges && !available)) && (
@@ -786,7 +795,7 @@ export function WebsiteOrderMenu({
                                   className="website-order-item-add"
                                   aria-hidden="true"
                                 >
-                                  +
+                                  {boutique ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M5 12h14M12 5v14" /></svg> : "+"}
                                 </span>
                               )}
                             </span>

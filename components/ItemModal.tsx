@@ -8,7 +8,7 @@ import { ProductPhotoGallery } from "@/components/ProductPhotoGallery";
 import { productPhotos } from "@/lib/productPhotos";
 import { CustomerNoteField } from "@/components/CustomerNoteField";
 import { customerNoteValid } from "@/lib/customer-note";
-import { websiteOrderCopy, type WebsiteOrderDesign } from "@/lib/websiteOrder";
+import { boutiqueLabel, boutiquePrice, isBoutiqueOrder, websiteOrderCopy, type WebsiteOrderDesign } from "@/lib/websiteOrder";
 import { CartLine, MenuItem, MenuItemModifier } from "@/lib/types";
 import { AnimatePresence, motion, useDragControls } from "framer-motion";
 import { FramedImage as Image } from "@/components/website-v3/FramedImage";
@@ -100,15 +100,19 @@ const IMAGE_HEIGHT_PX = 280;
  * top showing the item name — matching the Wolt pattern in the screenshot.
  */
 export function ItemModal({ initialLine, initialQuantity = 1, confirmLabel, item, restaurantName, onClose, onAdd, leadNote, websiteDesign, orderingAvailable = true, previewMode = false, embedded = false, cartRestaurantId }: Props) {
-  const { money } = useCurrency();
+  const { money: formatMoney, symbol } = useCurrency();
   const { config: themeConfig, resolved: resolvedTheme } = useResolvedTheme();
+  const boutique = websiteDesign && !embedded && isBoutiqueOrder(themeConfig);
+  const money: typeof formatMoney = (amount, options) => boutique && amount != null && !options
+    ? boutiquePrice(amount, symbol) : formatMoney(amount, options);
   const websiteStyle = websiteDesign ? websiteItemAppearance(websiteDesign, {
     ...resolvedTheme?.theme.tokens.colors, ...themeConfig?.customPalette,
   }) : undefined;
   const coverLayout = !websiteDesign || websiteDesign.itemLayout === "cover";
   const { t, direction, locale } = useI18n();
   const { menuLocale } = useMenuLanguage();
-  const itemName = item ? tField(item, "name", menuLocale) : "";
+  const label = item ? tField(item, "name", menuLocale) : "";
+  const itemName = boutique ? boutiqueLabel(label) : label;
   const photos = item ? productPhotos(item) : [];
   const itemDescription = item ? tField(item, "description", menuLocale) : "";
   const shareText = item ? buildItemShareText(menuLocale, itemName, restaurantName) : "";
@@ -560,6 +564,7 @@ export function ItemModal({ initialLine, initialQuantity = 1, confirmLabel, item
             onScroll={pinSheetScroll}
             ref={websiteDialogRef}
             data-website-item={websiteDesign ? true : undefined}
+            data-boutique-sheet={boutique || undefined}
             data-item-layout={websiteDesign?.itemLayout}
             data-has-image={embedded ? undefined : !websiteDesign || photos.length > 0}
             role="dialog" aria-modal="true" aria-label={itemName}
@@ -633,6 +638,7 @@ export function ItemModal({ initialLine, initialQuantity = 1, confirmLabel, item
               data-item-scroll
               className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
             >
+              {boutique && <h3 className="boutique-item-name">{itemName}</h3>}
               {/* A single photo keeps swipe-to-dismiss. A gallery owns horizontal
                   gestures and allows vertical scrolling inside the sheet. */}
               {!embedded && (!websiteDesign || photos.length > 0) && <div
@@ -656,7 +662,7 @@ export function ItemModal({ initialLine, initialQuantity = 1, confirmLabel, item
               {/* Content */}
               <div data-item-part="content" className={`px-5 pb-6 ${embedded ? "pt-3" : "pt-5"}`}>
                 {/* Product identity stays separate from secondary details. */}
-                {!embedded && <div className="flex items-start gap-3">
+                {!embedded && !boutique && <div className="flex items-start gap-3">
                   <h3 className="min-w-0 flex-1 break-words text-[26px] font-extrabold text-[var(--text-primary)] tracking-tight leading-tight">
                     {itemName}
                   </h3>
@@ -974,6 +980,7 @@ export function ItemModal({ initialLine, initialQuantity = 1, confirmLabel, item
             >
               <div className="flex items-center gap-3">
                 {websiteDesign && quantityControl}
+                {boutique && !previewMode && <ShareButton itemId={item.id} lang={menuLocale} text={shareText} title={itemName} compact />}
                 {!websiteDesign && coverLayout && !previewMode && item && (
                   <ShareButton
                     itemId={item.id}
@@ -1022,7 +1029,7 @@ export function ItemModal({ initialLine, initialQuantity = 1, confirmLabel, item
                   {canAdd ? (
                     <>
                       <span>{confirmLabel ?? t("addToCart")}</span>
-                      {!websiteDesign && <span className="opacity-50">·</span>}
+                      {(!websiteDesign || boutique) && <span className="opacity-50">·</span>}
                       <span className="tabular-nums">{money(unitPrice * qty)}</span>
                     </>
                   ) : (

@@ -1,10 +1,26 @@
 import { isByWeight, itemDisplayPriceRange, weightEstimatePrice } from "./cart";
 import { normalizeImageFraming } from "./imageFraming";
 import { websiteMediaUrl } from "./websiteComponents";
-import type { MenuData, MenuGroup, MenuItem } from "./types";
+import type { MenuData, MenuGroup, MenuItem, WebsiteConfig } from "./types";
 import type { WebsiteHeader } from "./websiteHeader";
 
 export type WebsiteOrderDesign = ReturnType<typeof normalizeWebsiteOrder>;
+
+/** Uses the existing page theme for every service entry path, including preview. */
+export function isBoutiqueOrder(config?: Pick<WebsiteConfig, "typography"> | null) {
+  return config?.typography?.site?.template === "ordering-boutique";
+}
+
+/** Keeps mixed-case names as entered and softens all-caps labels on the storefront only. */
+export function boutiqueLabel(name: string) {
+  if (name !== name.toUpperCase()) return name;
+  return name.slice(0, 1) + name.slice(1).toLowerCase();
+}
+
+/** Displays the currency after the amount, keeping cents for fractional prices. */
+export function boutiquePrice(amount: number, symbol: string) {
+  return `${amount.toFixed(2).replace(/\.00$/, "")}\u00a0${symbol}`;
+}
 
 /** Formats an order card without changing the selected option or its price. */
 export function websiteOrderCardPrice(
@@ -327,6 +343,12 @@ const copy = {
     pickup: "Pickup",
     delivery: "Delivery",
     pickupTitle: "Pickup at the restaurant",
+    chooseService: "Delivery or pickup?",
+    serviceQuestion: "How to order?",
+    deliveryHint: "Check whether we deliver to your address and see the delivery fee.",
+    preorderFor: "Preorder for",
+    cartLink: "View my cart",
+    verifiedAddress: "Address verified · Edit",
     startOrder: "How would you like to order?",
     chooseMode: "Choose pickup or delivery",
     catalogueTitle: "Menu",
@@ -389,6 +411,12 @@ const copy = {
     pickup: "Retrait",
     delivery: "Livraison",
     pickupTitle: "Retrait sur place",
+    chooseService: "Livraison ou retrait ?",
+    serviceQuestion: "Comment commander ?",
+    deliveryHint: "Vérifiez si votre adresse est desservie et consultez les frais de livraison.",
+    preorderFor: "Précommande du",
+    cartLink: "Voir mon panier",
+    verifiedAddress: "Adresse vérifiée · Modifier",
     startOrder: "Comment souhaitez-vous commander ?",
     chooseMode: "Choisir retrait ou livraison",
     catalogueTitle: "La carte",
@@ -450,6 +478,12 @@ const copy = {
     pickup: "איסוף",
     delivery: "משלוח",
     pickupTitle: "איסוף עצמי מהמסעדה",
+    chooseService: "משלוח או איסוף?",
+    serviceQuestion: "איך להזמין?",
+    deliveryHint: "בדקו אם ניתן לשלוח לכתובת שלכם ומה עלות המשלוח.",
+    preorderFor: "הזמנה מראש ליום",
+    cartLink: "צפייה בסל שלי",
+    verifiedAddress: "הכתובת אומתה · שינוי",
     startOrder: "איך תרצו להזמין?",
     chooseMode: "בחירת איסוף או משלוח",
     catalogueTitle: "התפריט",

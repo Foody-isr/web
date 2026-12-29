@@ -791,3 +791,34 @@ test("the full-screen choice can be skipped without selecting a service", async 
   await page.goBack();
   await expect(browse).toBeVisible();
 });
+
+test.describe("page-specific boutique ordering", () => {
+  for (const [id, entry] of [[49014, "menu"], [49015, "choice"], [49016, "modal"]] as const) {
+    test(`keeps the same catalogue and working controls after ${entry} entry`, async ({ page }) => {
+      await page.setViewportSize({ width: 392, height: 750 });
+      await page.route("**/api/customer-auth/**", route => route.fulfill({ status: 401, json: {} }));
+      await page.goto(`/r/${id}/order?lang=fr`);
+      const dialog = page.locator(".website-entry-dialog");
+      if (entry !== "menu") {
+        const surface = entry === "choice" ? page.locator(".website-order-entry") : dialog;
+        await expect(surface.locator(".website-order-entry-options button")).toHaveCount(2);
+        await surface.locator(".website-browse-menu").click();
+      }
+      await expect(dialog).not.toBeVisible();
+      await expect(page.locator(".boutique-brand")).toBeVisible();
+      await expect(page.locator(".boutique-bag")).toBeVisible();
+      await expect(page.locator(".boutique-service")).toBeVisible();
+      const first = page.locator(".website-order-item").first();
+      await expect(first).toContainText("Petit-déjeuner 1");
+      await first.locator(".website-order-item-add").click();
+      await expect(page.locator(".boutique-item-name")).toHaveText("Petit-déjeuner 1");
+      await page.locator('[data-item-part="add"]:visible').click();
+      await expect(page.locator(".website-cart-dock")).toContainText("Voir mon panier");
+      await page.locator(".boutique-service").click();
+      if (entry !== "menu") await dialog.locator(".website-order-entry-options button").first().click();
+      await expect(dialog.locator("h2")).toHaveText("Vérifier la livraison");
+      await dialog.locator(".website-fulfillment-close").click();
+      await expect(page.locator(".boutique-bag")).toContainText("1");
+    });
+  }
+});

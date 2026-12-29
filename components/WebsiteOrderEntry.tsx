@@ -12,7 +12,9 @@ type Mode = WebsiteOrderSelection["orderType"];
 const languages = { fr: "Français", he: "עברית", en: "English" } as const;
 
 /** Offers both services and a direct path to the catalogue. */
-export function WebsiteOrderEntry({ onChoose, onBrowse }: {
+export function WebsiteOrderEntry({ onChoose, onBrowse, heading, date }: {
+  heading?: string;
+  date?: string;
   onBrowse: () => void;
   onChoose: (mode: Mode) => void;
 }) {
@@ -20,19 +22,29 @@ export function WebsiteOrderEntry({ onChoose, onBrowse }: {
   const copy = websiteOrderCopy(locale);
   return (
     <section className="website-order-entry" data-editor-region="order-fulfillment" aria-labelledby="website-order-entry-title">
+      {date && <p className="boutique-date"><CalendarDaysIcon aria-hidden="true" />{date}</p>}
       <h1 id="website-order-entry-title" style={roleTextStyle("orderEntryTitle", "clamp(1.875rem, 4.4vw, 3.625rem)", "display", "var(--type-display-lg-weight, 700)", "none", "var(--site-title, var(--text))")}>
-        {copy.startOrder}
+        {heading ?? copy.startOrder}
       </h1>
-      <div className="website-order-entry-options">
+      <WebsiteServiceChoices onChoose={onChoose} />
+      <button type="button" className="website-browse-menu" onClick={onBrowse}>{copy.browseMenu}</button>
+    </section>
+  );
+}
+
+/** The same two services are offered in the full-page and dialog layouts. */
+export function WebsiteServiceChoices({ onChoose }: { onChoose: (mode: Mode) => void }) {
+  const { locale } = useI18n();
+  const copy = websiteOrderCopy(locale);
+  return (
+    <div className="website-order-entry-options">
         {(["delivery", "pickup"] as const).map(mode => (
             <button type="button" key={mode} onClick={() => onChoose(mode)}>
               <ServiceIllustration mode={mode} />
               <strong style={roleTextStyle("orderEntryOption", "clamp(1.0625rem, 3vw, 2.375rem)", "body", 700, "none", "currentColor")}>{copy[mode]}</strong>
             </button>
         ))}
-      </div>
-      <button type="button" className="website-browse-menu" onClick={onBrowse}>{copy.browseMenu}</button>
-    </section>
+    </div>
   );
 }
 
