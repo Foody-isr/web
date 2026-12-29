@@ -490,11 +490,13 @@ export function SiteHeader({
       >
         {boutique ? (
           <div className="boutique-heading">
-            <button type="button" className="boutique-brand" aria-haspopup="dialog" aria-expanded={menuOpen}
+            <button type="button" className="boutique-brand" style={{ color: sharedStyle?.title }}
+              aria-haspopup="dialog" aria-expanded={menuOpen}
               aria-label={`${header.logo.text || restaurant.name} · ${t("navPrimary")}`} onClick={() => setMenuOpen(true)}>
               {header.logo.text || restaurant.name}
             </button>
             {showCart && <button type="button" className="boutique-bag" data-commerce-cart onClick={openCart}
+              style={{ color: header.icons.color || undefined }}
               aria-label={`${labels.cart} · ${count}`} aria-haspopup="dialog">
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
                 strokeLinecap="round" strokeLinejoin="round"><path d="M4 8h16l1 13H3L4 8Zm4 1V6a4 4 0 0 1 8 0v3" /></svg>

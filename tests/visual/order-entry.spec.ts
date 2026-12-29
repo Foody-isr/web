@@ -799,6 +799,13 @@ test.describe("page-specific boutique ordering", () => {
       await page.route("**/api/customer-auth/**", route => route.fulfill({ status: 401, json: {} }));
       await page.goto(`/r/${id}/order?lang=fr`);
       const dialog = page.locator(".website-entry-dialog");
+      if (entry === "choice") {
+        const delivery = page.locator(".website-order-entry-options button").first();
+        await expect(delivery).toHaveCSS("background-color", "rgb(143, 65, 43)");
+        await delivery.click();
+        await expect(dialog).toHaveCSS("background-color", "rgb(252, 240, 220)");
+        await dialog.locator(".website-fulfillment-close").click();
+      }
       if (entry !== "menu") {
         const surface = entry === "choice" ? page.locator(".website-order-entry") : dialog;
         await expect(surface.locator(".website-order-entry-options button")).toHaveCount(2);
@@ -810,15 +817,30 @@ test.describe("page-specific boutique ordering", () => {
       await expect(page.locator(".boutique-service")).toBeVisible();
       const first = page.locator(".website-order-item").first();
       await expect(first).toContainText("Petit-déjeuner 1");
+      await expect(page.locator(".website-header").first()).toHaveCSS("background-color", "rgb(176, 203, 187)");
+      await expect(page.locator(".boutique-bag")).toHaveCSS("color", "rgb(52, 77, 39)");
+      await expect(first.locator(".website-order-item-heading strong")).toHaveCSS("color", "rgb(28, 33, 50)");
+      await expect(first.locator(".website-order-item-price")).toHaveCSS("color", "rgb(150, 56, 67)");
       await first.locator(".website-order-item-add").click();
       await expect(page.locator(".boutique-item-name")).toHaveText("Petit-déjeuner 1");
-      await page.locator('[data-item-part="add"]:visible').click();
-      await expect(page.locator(".website-cart-dock")).toContainText("Voir mon panier");
+      await expect(page.locator('[data-item-part="price"]:visible')).toHaveCSS("color", "rgb(18, 52, 152)");
+      const add = page.locator('[data-item-part="add"]:visible');
+      await expect(add).toHaveCSS("background-color", "rgb(129, 71, 131)");
+      await expect(add).toHaveCSS("color", "rgb(255, 220, 163)");
+      await add.click();
+      const cart = page.locator(".website-cart-dock button");
+      await expect(cart).toContainText("Voir mon panier");
+      const solid = entry === "menu" ? "rgb(19, 102, 66)" : "rgb(150, 71, 24)";
+      await expect(cart).toHaveCSS("background-color", solid);
+      await cart.hover();
+      await expect(cart).toHaveCSS("background-color", solid);
       await page.locator(".boutique-service").click();
       if (entry !== "menu") await dialog.locator(".website-order-entry-options button").first().click();
       await expect(dialog.locator("h2")).toHaveText("Vérifier la livraison");
       await dialog.locator(".website-fulfillment-close").click();
       await expect(page.locator(".boutique-bag")).toContainText("1");
+      await page.locator(".boutique-bag").click();
+      await expect(page.locator(".commerce-cart-overlay .commerce-cart-action .commerce-primary")).toHaveCSS("background-color", solid);
     });
   }
 });

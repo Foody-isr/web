@@ -40,11 +40,18 @@ export function orderEntryResponse(path, searchParams) {
     opening_hours_config: Object.fromEntries(['pickup','delivery','dine_in'].map(service => [service, Object.fromEntries(['sunday','monday','tuesday','wednesday','thursday','friday','saturday'].map(day => [day,{closed:true,open:'00:00',close:'00:00'}]))])),
     website_config: { checkout_config: { lock_order_type: menuFirst, ...(boutique || [49007, 49011, 49013].includes(id) ? { offer_sign_in: false } : [49008, 49009].includes(id) ? { offer_sign_in: true } : {}) }, ...(themed ? {
       custom_palette: { bg: "#fff8ed", ink: "#2c251a", accent: "#35594a", color_styles: { version: 1, default: "style-1", styles: [
+        ...(boutique ? [{
+          id: "style-1", background: "#faf8f6", title: "#362412", paragraph: "#23180a",
+          solid_button: menuFirst ? "#136642" : "#964718",
+          menu: { card_title: "#1c2132", card_price: "#963843", active_text: "#26339a" },
+          item_detail: { price: "#123498", button_background: "#814783", button_text: "#ffdca3" },
+        }] : []),
         { id: "style-2", background: "#fcf0dc", title: "#3d2a1f", solid_button: "#8f412b" },
       ] } },
       typography: { site: { headingFont: "Manrope", bodyFont: "Inter" }, roles: { navigation: { sizeMult: 1.2, weight: 800 } } },
       nav_layout: { header: {
         version: 1, color_style: "default", background: { mode: "color", color: "#b0cbbb" },
+        ...(boutique ? { icons: { cart: true, color: "#344d27" } } : {}),
         navigation: { color: "#654432", links: [
           { id: "menu", label: "La carte du café", target: { kind: "order", value: "" } },
           { id: "contact", label: "Contacter le café", target: { kind: "email", value: "demo@example.com" } },
@@ -72,7 +79,11 @@ export function orderEntryResponse(path, searchParams) {
         entry_color_style: "style-2", layout: "list", content_width: "wide", columns: 3, card_style: "filled",
         image_position: "right", image_size: "medium",
         ...(!installedAppFixture ? { mobile_item_layout: "carousel" } : {}),
-        ...(boutique ? { layout: "grid", columns: 2, item_action: "button", mobile_item_layout: "inherit", mobile_header_layout: "standard", fulfillment_panels: false, hide_header_cart: false } : {}),
+        ...(boutique ? {
+          layout: "grid", columns: 2, item_action: "button", category_shape: "underline",
+          mobile_item_layout: "inherit", mobile_header_layout: "standard", fulfillment_panels: false,
+          hide_header_cart: false, delivery_step_color_style: "style-2",
+        } : {}),
       } : {}) },
       ...(themed ? { typography: { ...(boutique ? { site: { template: "ordering-boutique" } } : {}), roles: { orderEntryTitle: { font: "Georgia", sizeMult: 1.2, weight: 600 }, orderEntryOption: { sizeMult: 1.1 } } } } : {}),
     },
