@@ -304,6 +304,36 @@ export function SiteHeader({
       )}
     </Link>
   );
+  const menuButton = (
+    <button
+      className="website-header-menu"
+      aria-label={t("navPrimary") || "Menu"}
+      aria-haspopup="dialog"
+      aria-expanded={menuOpen}
+      data-header-element="navigation"
+      onClick={() => setMenuOpen(true)}
+    >
+      {header.navigation.hamburger_style === "staggered" ? (
+        <svg
+          data-menu-icon="staggered"
+          aria-hidden="true"
+          focusable="false"
+          width={header.navigation.hamburger_size}
+          height={header.navigation.hamburger_size}
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={header.navigation.hamburger_stroke}
+          strokeLinecap="round"
+        >
+          <path d="M3 6h13M3 12h18M3 18h9" />
+        </svg>
+      ) : (
+        <Menu width={header.navigation.hamburger_size} height={header.navigation.hamburger_size} strokeWidth={header.navigation.hamburger_stroke} />
+      )}
+      {(compactOrder || campaignHeader) && <span>{locale === "he" ? "תפריט" : "Menu"}</span>}
+    </button>
+  );
   const loyaltyHref = usePublishedLoyaltyHref(restaurant, !preview);
   const loyaltyLink: HeaderLink | undefined = loyaltyHref
     ? { id: "foody-loyalty-card", label: t("loyaltyCardTitle"), target: { kind: "url", value: loyaltyHref } }
@@ -490,11 +520,8 @@ export function SiteHeader({
       >
         {boutique ? (
           <div className="boutique-heading">
-            <button type="button" className="boutique-brand" style={{ color: sharedStyle?.title }}
-              aria-haspopup="dialog" aria-expanded={menuOpen}
-              aria-label={`${header.logo.text || restaurant.name} · ${t("navPrimary")}`} onClick={() => setMenuOpen(true)}>
-              {header.logo.text || restaurant.name}
-            </button>
+            {logo}
+            {menuButton}
             {showCart && <button type="button" className="boutique-bag" data-commerce-cart onClick={openCart}
               style={{ color: header.icons.color || undefined }}
               aria-label={`${labels.cart} · ${count}`} aria-haspopup="dialog">
@@ -507,34 +534,7 @@ export function SiteHeader({
         {restaurantLayout && cover ? <FramedBackground src={cover} framing={bg.framing} overlay={`linear-gradient(to top, rgb(0 0 0 / ${Math.max(0.45, bg.overlay / 100)}), transparent)`} /> : bg.mode === "image" && bg.image ? <FramedBackground src={bg.image} framing={bg.framing} overlay={`linear-gradient(rgb(0 0 0 / ${bg.overlay / 100}),rgb(0 0 0 / ${bg.overlay / 100}))`} /> : null}
         <div className="website-header-inner">
           {mobileCatalogue?.heading}
-          <button
-            className="website-header-menu"
-            aria-label={t("navPrimary") || "Menu"}
-            aria-haspopup="dialog"
-            aria-expanded={menuOpen}
-            data-header-element="navigation"
-            onClick={() => setMenuOpen(true)}
-          >
-            {header.navigation.hamburger_style === "staggered" ? (
-              <svg
-                data-menu-icon="staggered"
-                aria-hidden="true"
-                focusable="false"
-                width={header.navigation.hamburger_size}
-                height={header.navigation.hamburger_size}
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={header.navigation.hamburger_stroke}
-                strokeLinecap="round"
-              >
-                <path d="M3 6h13M3 12h18M3 18h9" />
-              </svg>
-            ) : (
-              <Menu width={header.navigation.hamburger_size} height={header.navigation.hamburger_size} strokeWidth={header.navigation.hamburger_stroke} />
-            )}
-            {(compactOrder || campaignHeader) && <span>{locale === "he" ? "תפריט" : "Menu"}</span>}
-          </button>
+          {menuButton}
           {!restaurantLayout && logo}
           {!compactOrder && !restaurantLayout && !campaignHeader && nav}
           <div className="website-header-actions">

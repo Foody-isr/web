@@ -51,7 +51,12 @@ export function orderEntryResponse(path, searchParams) {
       typography: { site: { headingFont: "Manrope", bodyFont: "Inter" }, roles: { navigation: { sizeMult: 1.2, weight: 800 } } },
       nav_layout: { header: {
         version: 1, color_style: "default", background: { mode: "color", color: "#b0cbbb" },
-        ...(boutique ? { icons: { cart: true, color: "#344d27" } } : {}),
+        ...(boutique ? {
+          icons: { cart: true, color: "#344d27" },
+          logo: {
+            type: "image", image: "/logo-icon.svg", text: "", size: 44, link: { kind: "home" },
+          },
+        } : {}),
         navigation: { color: "#654432", links: [
           { id: "menu", label: "La carte du café", target: { kind: "order", value: "" } },
           { id: "contact", label: "Contacter le café", target: { kind: "email", value: "demo@example.com" } },

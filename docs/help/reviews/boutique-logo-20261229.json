@@ -1,0 +1,29 @@
+{
+  "files": [
+    {
+      "path": "app/globals.css",
+      "sha256": "1b8dd3dbfe3dd526e115971052bea44e2398344212d8692ce01f6b40a4b082d3",
+      "baseSha256": "c08580434d5a895757a6adcb4c30b227ded13c7ee81c35c0902cf9b21e723a86",
+      "features": [
+        "website-sections"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "Only the boutique order header reuses the existing menu button in place of the text shortcut. Logo and guest navigation are described in the order guides. Non-order sections keep their styles and controls."
+    },
+    {
+      "path": "components/website-v3/SiteHeader.tsx",
+      "sha256": "c0ff15cdee434dd314223f2548421c63c8585d10c8b285911e8bea38a6870546",
+      "baseSha256": "6cf631380fe2a16e10f80f58648c27a6c6b02ed39189f1f300000d74120f8d84",
+      "features": [
+        "customers-loyalty-program",
+        "website-design",
+        "website-journey",
+        "website-navigation",
+        "website-qr-customize-your-site",
+        "website-sections"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "The two ordering guides describe the configured logo and the navigation button. Both reuse the shared controls with their existing behavior. The editor, link configuration, other site pages, loyalty and ordering rules are unchanged."
+    }
+  ]
+}
