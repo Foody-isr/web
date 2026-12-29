@@ -8,7 +8,7 @@ import { WebsiteOrderEntry, WebsiteOrderLanguages, WebsitePreorderReminder } fro
 import { ChatBubbleOvalLeftEllipsisIcon, ChevronDownIcon, ChevronLeftIcon } from "@heroicons/react/24/outline";
 import { useDeliveryAvailability } from "@/hooks/useDeliveryAvailability";
 import { WebsiteFulfillmentDialog } from "@/components/website-v3/WebsiteFulfillmentDialog";
-import { normalizeWebsiteOrder, websiteOrderCopy, websiteOrderMenus } from "@/lib/websiteOrder";
+import { boutiquePrice, isBoutiqueOrder, normalizeWebsiteOrder, websiteOrderCopy, websiteOrderMenus } from "@/lib/websiteOrder";
 import { restaurantInfoLayout } from "@/lib/websiteHeader";
 import { useWebsiteOrderStore, type WebsiteOrderSelection } from "@/store/useWebsiteOrderStore";
 import { CategoryBanner } from "@/components/themed/CategoryBanner/CategoryBanner";
@@ -233,6 +233,7 @@ export function OrderExperience({
   const activeMenuId = activeEntry?.id ?? null;
 
   const { config: themeConfig } = useRestaurantTheme();
+  const boutique = isWebsiteOrder && isBoutiqueOrder(themeConfig);
   // Mobile falls back to the desktop choice when no override is published.
   const isMobileViewport = useIsMobileViewport();
   const cartInteraction = useWebsiteCart();
@@ -1294,8 +1295,8 @@ export function OrderExperience({
     }
   };
 
-  const choosingOnMenu = websiteDesign.entry === "menu" && rules.canChooseOnMenu && !websiteSelection &&
-    !rules.modes.some(mode => mode === searchParams.get("type"));
+  const hasExplicitMode = rules.modes.some(mode => mode === searchParams.get("type"));
+  const choosingOnMenu = websiteDesign.entry === "menu" && rules.canChooseOnMenu && !websiteSelection && !hasExplicitMode;
   const startCheckout = () => {
     if (isPreview) return; // view-only preview: checkout is disabled
     // Continuing from the mini-cart ends the assistant visit. A later click in the cart must not reopen it.
@@ -1356,10 +1357,10 @@ export function OrderExperience({
   const batchInlineMode = batchEnabled;
   // Prefix the week with "Pré-commande" so customers read this as preorder-only,
   // not "closed" (batch mode replaces normal opening hours).
-  const batchInlineStatus =
-    batchInlineMode && batchConfig
-      ? `${t("preOrder") || "Pre-order"} · ${formatBatchStatusInline(batchConfig, locale, t("opensAt") || "Opens")}`
-      : undefined;
+  const batchDate = batchInlineMode && batchConfig
+    ? formatBatchStatusInline(batchConfig, locale, t("opensAt") || "Opens")
+    : undefined;
+  const batchInlineStatus = batchDate !== undefined ? `${t("preOrder") || "Pre-order"} · ${batchDate}` : undefined;
 
   // The order-type selector shows only when the customer can pick the type on
   // the menu page. When it's locked to checkout we hide it entirely (the week
@@ -1375,16 +1376,16 @@ export function OrderExperience({
   const modeChipOnTap =
     isDineIn ? undefined : () => setOrderDetailsOpen(true);
 
-  const compactMobileHeader = websiteDesign.mobileHeaderLayout === "compact" &&
+  const compactMobileHeader = !boutique && websiteDesign.mobileHeaderLayout === "compact" &&
     (dedicatedCatalogue || (isPreview && serviceFirst && !choosingService));
-  const catalogueHeader = dedicatedCatalogue || compactMobileHeader;
+  const catalogueHeader = !boutique && (dedicatedCatalogue || compactMobileHeader);
   const showMobileOrderHeader = isWebsiteOrder && appNavigation;
   const headingMode = lockedMode ?? (compactMobileHeader && isPreview ? orderType : undefined);
   const hasSharedHeader = isWebsiteOrder && Boolean(themeConfig?.navLayout?.header);
   const hasWebsiteHeader = hasSharedHeader || catalogueHeader;
   const headerSettings = themeConfig?.navLayout?.header;
   const restaurantHeader = headerSettings?.layout === "restaurant" && hasSharedHeader;
-  const separateServiceBar = appNavigation || catalogueHeader || (restaurantHeader && websiteDesign.fulfillmentPanels &&
+  const separateServiceBar = boutique || appNavigation || catalogueHeader || (restaurantHeader && websiteDesign.fulfillmentPanels &&
     (!headerSettings.restaurant.info_enabled || restaurantInfoLayout(headerSettings.restaurant, rules.canChooseOnMenu) !== "modern"));
   const fulfillmentScroll = appNavigation ? "inherit"
     : websiteDesign.fulfillmentScroll ?? headerSettings?.fulfillment?.scroll ?? "inherit";
@@ -1446,14 +1447,17 @@ export function OrderExperience({
   };
   const deliveryAddress = websiteSelection?.address
     ? [websiteSelection.address, websiteSelection.addressSelection?.city].filter(Boolean).join(", ") : undefined;
-  const serviceControls = isWebsiteOrder && !browsingWithoutService && (websiteDesign.showFulfillment || headingMode) && (pickupEnabled || deliveryEnabled) ? (
+  const serviceTime = scheduledLabel ?? (restaurant.batchFulfillmentEnabled ? batchInlineStatus || t("preOrder")
+    : restaurant.preordersOnly ? t("scheduleOrder") : cartLeadSummary?.headline || (rules.canChooseTime && !isRestaurantOpen ? t("scheduleOrder") : websiteCopy.asap));
+  const showServiceControls = isWebsiteOrder && (!browsingWithoutService || boutique) && (websiteDesign.showFulfillment || headingMode) && (pickupEnabled || deliveryEnabled);
+  const showSummary = boutique && showServiceControls && rules.canChooseOnMenu;
+  const serviceControls = showServiceControls && !showSummary ? (
     <WebsiteServiceBar
       location={choosingOnMenu && rules.canChooseMode ? websiteCopy.chooseMode : (orderType === "delivery"
         ? deliveryAddress ? `${websiteCopy.deliveryTo} ${deliveryAddress}` : choosingOnMenu ? `${websiteCopy.delivery} · ${websiteCopy.checkAddress}` : websiteCopy.delivery
         : `${websiteCopy.pickupAt} ${restaurant.address || restaurant.name}`)}
       locationLabel={websiteCopy.change}
-      time={(scheduledLabel ?? (restaurant.batchFulfillmentEnabled ? batchInlineStatus || t("preOrder")
-        : restaurant.preordersOnly ? t("scheduleOrder") : cartLeadSummary?.headline || (rules.canChooseTime && !isRestaurantOpen ? t("scheduleOrder") : websiteCopy.asap)))}
+      time={serviceTime}
       timeLabel={websiteCopy.schedule}
       infoLabel={websiteCopy.info}
       status={!isRestaurantOpen ? restaurant.rushMode || restaurant.ordersPaused ? t("rushTitle") : t("closedTitle") : undefined}
@@ -1579,7 +1583,29 @@ export function OrderExperience({
       }
     }}
   />;
-  const headerFulfillment = catalogueHeader ? (
+  const needsMode = rules.canChooseMode && !websiteSelection && (browsingWithoutService || !hasExplicitMode);
+  const fulfillmentDate = locale === "fr" ? batchDate?.replace(/\b1 (?=[a-zéû])/, "1ᵉʳ ") : batchDate;
+  const preorderDate = fulfillmentDate && (batchConfig?.orderingOpen || batchConfig?.orderingMode === "manual")
+    ? `${websiteCopy.preorderFor} ${locale === "fr" ? fulfillmentDate.toLowerCase() : fulfillmentDate}`
+    : batchInlineStatus;
+  const serviceTitle = needsMode ? (fulfillmentDate ? t("preOrder") : websiteCopy.chooseService) : orderType === "delivery" ? websiteCopy.delivery : websiteCopy.pickup;
+  const serviceAction = needsMode ? websiteCopy.chooseMode : orderType === "delivery"
+    ? deliveryAddress ? websiteCopy.verifiedAddress : websiteCopy.checkAddress
+    : websiteCopy.pickupAt + " " + (restaurant.address || restaurant.name);
+  const headerFulfillment = showSummary ? (
+    <button type="button" className="boutique-service website-service-location"
+      disabled={!canOpenWebsiteFulfillment} aria-haspopup="dialog"
+      onClick={rules.canChooseMode && serviceFirst ? changeCatalogueMode : openLocation}>
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M6 5h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3Zm2-3v6m8-6v6M3 11h18M7 15h1m4 0h1" />
+      </svg>
+      <span>
+        <strong>{serviceTitle} · {scheduledLabel || fulfillmentDate || serviceTime}</strong>
+        <u>{!canOpenWebsiteFulfillment ? t("rushTitle") : serviceAction}</u>
+      </span>
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m9 5 7 7-7 7" /></svg>
+    </button>
+  ) : catalogueHeader ? (
     <div className="website-catalogue-summary">
       <div className="website-catalogue-mode" data-mode-selected={headingMode ? true : undefined}>
         <button type="button" aria-haspopup="dialog" disabled={!canOpenWebsiteFulfillment}
@@ -1597,12 +1623,14 @@ export function OrderExperience({
       ? orderFulfillmentColorVariables(themeConfig?.customPalette, websiteDesign, pendingService)
       : entryColors ? siteColorVariables(entryColors) : undefined;
     return (
-      <main className="website-storefront website-order-start" dir={direction}>
+      <main className="website-storefront website-order-start" data-boutique={boutique || undefined} dir={direction}>
         <SiteNavbar restaurant={restaurant} activeKey={pageSlug} pageType="shopping" hideFulfillment
           onCart={startCheckout} onFulfillment={openLocation}
-          orderActions={{ ...orderActions, mobileCatalogue: undefined, compact: true, searchPlacement: "hidden", hideCart: true }} />
+          orderActions={boutique ? orderActions : { ...orderActions, mobileCatalogue: undefined, compact: true, searchPlacement: "hidden", hideCart: true }} />
         <div className="website-order-start-content" style={entryStyle}>
-          {pendingService ? fulfillmentDialog : <WebsiteOrderEntry onChoose={chooseService} onBrowse={browseMenu} />}
+          {(!pendingService || boutique) && <WebsiteOrderEntry onChoose={chooseService} onBrowse={browseMenu}
+            heading={boutique ? websiteCopy.chooseService : undefined} date={boutique ? preorderDate : undefined} />}
+          {pendingService && fulfillmentDialog}
           {!pendingService && beforeMenu}
         </div>
         <InfoScreen open={infoScreenOpen} onClose={() => setInfoScreenOpen(false)} restaurant={restaurant} orderType={fulfillmentMode} />
@@ -1611,6 +1639,7 @@ export function OrderExperience({
   }
   return (
     <main className={`flex min-h-screen flex-col bg-[var(--bg-page)] ${isWebsiteOrder ? "website-storefront" : ""}${catalogueHeader ? " website-service-catalogue" : ""}`}
+      data-boutique={boutique || undefined}
       data-menu-width={isWebsiteOrder ? websiteDesign.contentWidth : undefined}
       data-mobile-header={compactMobileHeader ? "compact" : undefined} data-date-preview={isDatePreview || undefined}
       dir={direction} style={hasWebsiteHeader || showMobileOrderHeader ? orderHeroStyle : undefined}>
@@ -2336,9 +2365,14 @@ export function OrderExperience({
               disabled={isPreview}
               className="commerce-primary gap-3 shadow-lg disabled:opacity-50"
             >
+              {boutique ? <>
+                <span>{websiteCopy.cartLink} · <span className="website-cart-count">{totalItems}</span></span>
+                <bdi>{boutiquePrice(totalAmount, currencySymbol(menu.currency))}</bdi>
+              </> : <>
               <span className="website-cart-count">{totalItems}<span className="sr-only"> {t("items")}</span></span>
               <span className="flex-1 text-center">{t("viewOrder")}</span>
               <span className="tabular-nums">{currencySymbol(menu.currency)}{totalAmount.toFixed(2)}</span>
+              </>}
             </button>
           </div>
         ) : cartStyle === "fab-right" ? (

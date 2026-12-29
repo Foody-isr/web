@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "service": "foodyweb",
   "documentationRepository": "Foody-isr/landing",
-  "documentationRef": "cf805d0da96094d5166a00320388d9a82332975c",
-  "documentationRevision": "713f5c14711b7dec0ca437e6863aaa151a76cc61c90ecb092f0fde699e4e48d0",
+  "documentationRef": "4b1755b71b37aa76b4d73988f788d43b91612b1f",
+  "documentationRevision": "671f66934f24dd3a2bca0f8d2490fb303695156912985874655fbd4e6118eb63",
   "articles": {
     "getting-started/first-login": {
       "feature": "account-access",
@@ -1114,15 +1114,15 @@
       "translations": {
         "en": {
           "path": "src/content/help/en/website-qr/order-page.mdx",
-          "sha256": "9f169e7f48373a6604878bc2e53833e388de5d320d99a19a4cb678b8d989b7d4"
+          "sha256": "d93d98a5bc8fb01998b463bb525968ada357824952ce6a8e4ef0d48a48d4f6bf"
         },
         "fr": {
           "path": "src/content/help/fr/website-qr/order-page.mdx",
-          "sha256": "28ba3a0af2f3765cf02a3f38571f5f87fb5b76b5a1d4cdcbc504d42b8a9989b9"
+          "sha256": "2938157fb4cf32ae9b50d3c14de6915f3771cc81bd318982dab9e8119b60b3f8"
         },
         "he": {
           "path": "src/content/help/he/website-qr/order-page.mdx",
-          "sha256": "0406aed1a811eac8a08128c8b0118ac782f70ef6ee393273cb10c9178f7d422d"
+          "sha256": "c1860bfe7ba65b38cc577ac948357ce615f63af30163301422a78a44fc04f2aa"
         }
       }
     },
@@ -1760,15 +1760,15 @@
       "translations": {
         "en": {
           "path": "src/content/help/en/guest/online-ordering.mdx",
-          "sha256": "10b11f2e3900fe1ab5787fac101ef2598d44579ab9e50a611144b348b64a1cbe"
+          "sha256": "4d7b400f6949ef750e809a55772407fba07049e919499222b03909c541a443f3"
         },
         "fr": {
           "path": "src/content/help/fr/guest/online-ordering.mdx",
-          "sha256": "b2fee8a256dba0a0fc2bec8f2e32270fc821c48c445f39c50daf613bf8270a69"
+          "sha256": "92b3659af08e33460c9d9e9dd964fc49c1996c1e1dc09b3c1893e365bcf4d724"
         },
         "he": {
           "path": "src/content/help/he/guest/online-ordering.mdx",
-          "sha256": "bb6a33426c4f0ec002ee2dfe02aa33eb5f6042d796cf65f0e62abe88a0062029"
+          "sha256": "39f81200ef007303065add7361356a065385216f31865e3e9d1dc8bfa21e35f1"
         }
       }
     },
@@ -2557,7 +2557,7 @@
       ]
     },
     "app/globals.css": {
-      "sha256": "963c9dba795ba5daa505afa7b323a7e5218c50cb221e7e6862eb67875a193fa4",
+      "sha256": "4808b2f170401a2a9e96c26e30eef8fda20b6165eda1944026e66ee3a2d03d57",
       "features": [
         "website-sections",
         "website-order-design",
@@ -3262,7 +3262,7 @@
       ]
     },
     "components/ItemModal.tsx": {
-      "sha256": "751b9006dc0df2850c0f75b2ac328b2904bbb469bbe70c7593f775dc0e69739d",
+      "sha256": "5c354a4f2315e928523332746d4869c2c53ca94298a3faf5d0a69385dd4a3caf",
       "features": [
         "menu-categories-and-items",
         "menu-creating-a-menu-item",
@@ -3379,7 +3379,7 @@
       ]
     },
     "components/OrderExperience.tsx": {
-      "sha256": "cbc1d97c27f6666e0e51de4dfb464a8760b089ae4a0553806a6c25c6f9f22387",
+      "sha256": "4759e59338e1985bf053533a0f797585775cbbcf077ef53931b5b051b9dac075",
       "features": [
         "combos",
         "website-navigation",
@@ -3620,7 +3620,7 @@
       ]
     },
     "components/WebsiteOrderEntry.tsx": {
-      "sha256": "dd9b704158ee9b0e9f62ed0c9f1cae59a3a359f7d2bdf24cb938bc2ee6493ee4",
+      "sha256": "4047685d6550eb7648098d2236ced6e299ab2160176f451d5d2f0fe871e55751",
       "features": [
         "website-order-design"
       ]
@@ -4031,7 +4031,7 @@
       ]
     },
     "components/website-v3/SiteHeader.tsx": {
-      "sha256": "5379d957341ca4e8c29e4fa37828ade34351779d125ff38a86e6626c99859a6e",
+      "sha256": "8bf7ddd5511d17e2b0b3b1205c61ff615f797592f3c78c84b18e37674df8bd34",
       "features": [
         "website-qr-customize-your-site",
         "website-design",
@@ -4043,7 +4043,7 @@
       ]
     },
     "components/website-v3/WebsiteFulfillmentDialog.tsx": {
-      "sha256": "8601269057bf3696a106a20f5abc35e8e8628c0328bdf232e75564904805ae9d",
+      "sha256": "61f83dd4dc7e8695218135a30ab7beb736a4b0ecb4268c5a6ce5c4bdd03394bf",
       "features": [
         "website-qr-customize-your-site",
         "website-design",
@@ -4055,7 +4055,7 @@
       ]
     },
     "components/website-v3/WebsiteOrderMenu.tsx": {
-      "sha256": "278bc2e957ea482ac8736001eb49f889d48cc9850115200b52a07dd1a19f1f43",
+      "sha256": "b360e9840cf9960db2c12986b5364eef0397c85a469ab7de73544c2f127d2904",
       "features": [
         "menu-subgroups",
         "website-qr-customize-your-site",
@@ -5091,7 +5091,7 @@
       ]
     },
     "lib/websiteOrder.ts": {
-      "sha256": "ebbf588b50a2e8ac82e3ece0b53e024d987deb143b37db93258b01dfc45ad251",
+      "sha256": "9a883cddadd6fe66a91d86dbd9783e147192141632170365e154914685725635",
       "features": [
         "menu-subgroups",
         "website-order-design",

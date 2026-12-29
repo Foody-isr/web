@@ -2,9 +2,9 @@
 export function orderEntryResponse(path, searchParams) {
   if (path === '/api/v1/public/restaurants/by-domain/pwa-nav-foody-fixture.vercel.app') return { slug: '49012' };
   const menuRestaurantId = searchParams.get('restaurant_id') ?? '';
-  if (path === '/api/v1/public/menu' && /^(?:4900[1-9]|4901[0-3])$/.test(menuRestaurantId)) {
+  if (path === '/api/v1/public/menu' && /^(?:4900[1-9]|4901[0-6])$/.test(menuRestaurantId)) {
     const sandwich = { id: 1, name: 'Demo sandwich', price: 12, group_id: 1, is_active: true, availability_state: 'in_stock' };
-    const items = menuRestaurantId === '49010'
+    const items = menuRestaurantId === '49010' || Number(menuRestaurantId) >= 49014
       ? Array.from({ length: 5 }, (_, index) => ({
         ...sandwich, id: index + 1, name: `Petit-déjeuner ${index + 1}`, image_url: '/assets/placeholder-item.svg',
       }))
@@ -20,14 +20,15 @@ export function orderEntryResponse(path, searchParams) {
     }
     return { currency: 'ILS', menus: [{ id: 1, name: 'Menu', groups }] };
   }
-  const match = path.match(/^\/api\/v1\/public\/restaurants\/(4900[1-9]|4901[0-3])(?:\/(.*))?$/);
+  const match = path.match(/^\/api\/v1\/public\/restaurants\/(4900[1-9]|4901[0-6])(?:\/(.*))?$/);
   if (!match) return undefined;
   const id = Number(match[1]);
   const testAccess = id === 49004;
   const installedAppFixture = id === 49012;
-  const themed = id === 49010 || installedAppFixture;
-  const menuFirst = id === 49013;
-  const serviceFirst = id >= 49009 && !menuFirst;
+  const boutique = id >= 49014;
+  const themed = id === 49010 || installedAppFixture || boutique;
+  const menuFirst = id === 49013 || id === 49014;
+  const serviceFirst = id >= 49009 && !menuFirst && id !== 49016;
   const restaurant = {
     id, name: 'Entry Demo', slug: String(id), address: '1 Test Street', currency: 'ILS', timezone: 'Asia/Jerusalem',
     pickup_enabled: !menuFirst && id !== 49006, delivery_enabled: true, batch_fulfillment_enabled: !serviceFirst, preorders_only: true,
@@ -37,7 +38,7 @@ export function orderEntryResponse(path, searchParams) {
     orders_paused: id === 49001 || testAccess, rush_mode: id === 49002,
     ...(testAccess ? { ordering_test_access_expires_at: new Date(Date.now() + 3600_000).toISOString() } : {}),
     opening_hours_config: Object.fromEntries(['pickup','delivery','dine_in'].map(service => [service, Object.fromEntries(['sunday','monday','tuesday','wednesday','thursday','friday','saturday'].map(day => [day,{closed:true,open:'00:00',close:'00:00'}]))])),
-    website_config: { checkout_config: { lock_order_type: menuFirst, ...([49007, 49011, 49013].includes(id) ? { offer_sign_in: false } : [49008, 49009].includes(id) ? { offer_sign_in: true } : {}) }, ...(themed ? {
+    website_config: { checkout_config: { lock_order_type: menuFirst, ...(boutique || [49007, 49011, 49013].includes(id) ? { offer_sign_in: false } : [49008, 49009].includes(id) ? { offer_sign_in: true } : {}) }, ...(themed ? {
       custom_palette: { bg: "#fff8ed", ink: "#2c251a", accent: "#35594a", color_styles: { version: 1, default: "style-1", styles: [
         { id: "style-2", background: "#fcf0dc", title: "#3d2a1f", solid_button: "#8f412b" },
       ] } },
@@ -71,8 +72,9 @@ export function orderEntryResponse(path, searchParams) {
         entry_color_style: "style-2", layout: "list", content_width: "wide", columns: 3, card_style: "filled",
         image_position: "right", image_size: "medium",
         ...(!installedAppFixture ? { mobile_item_layout: "carousel" } : {}),
+        ...(boutique ? { layout: "grid", columns: 2, item_action: "button", mobile_item_layout: "inherit", mobile_header_layout: "standard", fulfillment_panels: false, hide_header_cart: false } : {}),
       } : {}) },
-      ...(themed ? { typography: { roles: { orderEntryTitle: { font: "Georgia", sizeMult: 1.2, weight: 600 }, orderEntryOption: { sizeMult: 1.1 } } } } : {}),
+      ...(themed ? { typography: { ...(boutique ? { site: { template: "ordering-boutique" } } : {}), roles: { orderEntryTitle: { font: "Georgia", sizeMult: 1.2, weight: 600 }, orderEntryOption: { sizeMult: 1.1 } } } } : {}),
     },
     created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z',
   };

@@ -1,0 +1,98 @@
+{
+  "files": [
+    {
+      "path": "app/globals.css",
+      "sha256": "4808b2f170401a2a9e96c26e30eef8fda20b6165eda1944026e66ee3a2d03d57",
+      "baseSha256": "963c9dba795ba5daa505afa7b323a7e5218c50cb221e7e6862eb67875a193fa4",
+      "features": [
+        "website-sections"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "These rules only style an explicitly themed ordering page and its sheets. Section selection, placement and configuration on content pages are unchanged."
+    },
+    {
+      "path": "components/ItemModal.tsx",
+      "sha256": "5c354a4f2315e928523332746d4869c2c53ca94298a3faf5d0a69385dd4a3caf",
+      "baseSha256": "751b9006dc0df2850c0f75b2ac328b2904bbb469bbe70c7593f775dc0e69739d",
+      "features": [
+        "menu-categories-and-items",
+        "menu-creating-a-menu-item",
+        "menu-ingredients-and-portions",
+        "menu-menus-and-groups",
+        "menu-modifiers",
+        "menu-product-photos",
+        "menu-variants-and-sizes",
+        "website-sections"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "The ordering guide describes opening the product sheet. Its heading, spacing and amount presentation do not change product creation, photo selection, ingredients, portion settings, available variants or modifier rules."
+    },
+    {
+      "path": "components/OrderExperience.tsx",
+      "sha256": "4759e59338e1985bf053533a0f797585775cbbcf077ef53931b5b051b9dac075",
+      "baseSha256": "cbc1d97c27f6666e0e51de4dfb464a8760b089ae4a0553806a6c25c6f9f22387",
+      "features": [
+        "combos",
+        "orders-events",
+        "website-navigation"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "The documented ordering journeys use the existing availability and cart callbacks. No changes to combo selection, order events, navigation links or app tab setup."
+    },
+    {
+      "path": "components/website-v3/SiteHeader.tsx",
+      "sha256": "8bf7ddd5511d17e2b0b3b1205c61ff615f797592f3c78c84b18e37674df8bd34",
+      "baseSha256": "5379d957341ca4e8c29e4fa37828ade34351779d125ff38a86e6626c99859a6e",
+      "features": [
+        "customers-loyalty-program",
+        "website-design",
+        "website-journey",
+        "website-navigation",
+        "website-qr-customize-your-site",
+        "website-sections"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "The order-page and guest guides cover the name and bag shortcuts. The navigation drawer still provides the configured links and search. Shared header settings, loyalty, page sections and publishing steps are unchanged."
+    },
+    {
+      "path": "components/website-v3/WebsiteFulfillmentDialog.tsx",
+      "sha256": "61f83dd4dc7e8695218135a30ab7beb736a4b0ecb4268c5a6ce5c4bdd03394bf",
+      "baseSha256": "8601269057bf3696a106a20f5abc35e8e8628c0328bdf232e75564904805ae9d",
+      "features": [
+        "guest-account-tracking",
+        "website-design",
+        "website-journey",
+        "website-navigation",
+        "website-qr-customize-your-site",
+        "website-sections"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "The themed service picker is covered in the order page and guest guides. It uses the existing account, scheduling and delivery checks. No changes to sign-in, saved addresses, tracking, website navigation management or publishing."
+    },
+    {
+      "path": "components/website-v3/WebsiteOrderMenu.tsx",
+      "sha256": "b360e9840cf9960db2c12986b5364eef0397c85a469ab7de73544c2f127d2904",
+      "baseSha256": "278bc2e957ea482ac8736001eb49f889d48cc9850115200b52a07dd1a19f1f43",
+      "features": [
+        "combos",
+        "menu-subgroups",
+        "website-design",
+        "website-navigation",
+        "website-qr-customize-your-site",
+        "website-sections"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "Only the presentation of existing catalogue labels, amounts and the item action changes. The configured group hierarchy, search, item eligibility and combo rules, site sections and navigation setup are unchanged."
+    },
+    {
+      "path": "lib/websiteOrder.ts",
+      "sha256": "9a883cddadd6fe66a91d86dbd9783e147192141632170365e154914685725635",
+      "baseSha256": "ebbf588b50a2e8ac82e3ece0b53e024d987deb143b37db93258b01dfc45ad251",
+      "features": [
+        "menu-subgroups"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "The page theme check, translations and price and label formatters have no effect on subgroup membership, filtering or ordering."
+    }
+  ]
+}

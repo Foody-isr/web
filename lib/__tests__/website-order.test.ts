@@ -4,6 +4,9 @@ import type { WebsiteConfig } from "../types";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  isBoutiqueOrder,
+  boutiqueLabel,
+  boutiquePrice,
   normalizeWebsiteOrder,
   websiteOrderBranches,
   websiteOrderMenus,
@@ -653,4 +656,23 @@ test("legacy pages keep their entry while an explicit menu preference never prom
   assert.equal(normalizeWebsiteOrder(legacy).entry, "choice");
   assert.equal(normalizeWebsiteOrder(legacy, false).entry, "modal");
   assert.equal(normalizeWebsiteOrder({ choose_before_menu: true, prompt_on_entry: false }, false).entry, "menu");
+});
+
+test("the boutique theme belongs to a page and leaves the three arrival choices independent", () => {
+  assert.equal(isBoutiqueOrder(undefined), false);
+  assert.equal(isBoutiqueOrder({ typography: { site: { template: "pink-coffee" } } }), false);
+  const typography = { site: { template: "ordering-boutique" } };
+  for (const entry of ["menu", "choice", "modal"]) {
+    const appearance = normalizePageAppearanceOverrides({
+      typography, website_order: { choose_before_menu: entry === "choice", prompt_on_entry: entry === "modal" },
+    });
+    assert.deepEqual(appearance.typography, typography);
+    assert.equal(isBoutiqueOrder({ typography }), true);
+    assert.equal(normalizeWebsiteOrder(appearance.website_order).entry, entry);
+  }
+  assert.equal(boutiquePrice(190, "₪"), "190\u00a0₪");
+  assert.equal(boutiquePrice(21.5, "₪"), "21.50\u00a0₪");
+  assert.equal(boutiqueLabel("CRÈME CITRON"), "Crème citron");
+  assert.equal(boutiqueLabel("Menu du Chef"), "Menu du Chef");
+  assert.equal(boutiqueLabel("תפריט"), "תפריט");
 });

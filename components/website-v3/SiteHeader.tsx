@@ -29,7 +29,7 @@ import { useCartStore } from "@/store/useCartStore";
 import { useWebsiteOrderStore, type WebsiteOrderSelection } from "@/store/useWebsiteOrderStore";
 import { fetchMenu, fetchBatchFulfillmentConfig } from "@/services/api";
 import { formatBatchStatusInline } from "@/components/ModeChip";
-import { websiteOrderCopy, normalizeWebsiteOrder } from "@/lib/websiteOrder";
+import { websiteOrderCopy, normalizeWebsiteOrder, isBoutiqueOrder } from "@/lib/websiteOrder";
 import { CartDrawer } from "@/components/CartDrawer";
 import { InfoScreen } from "@/components/InfoScreen";
 import { WebsiteFulfillmentRegion, WebsiteServiceBar } from "./WebsiteServiceBar";
@@ -97,6 +97,7 @@ export function SiteHeader({
     slug = restaurant.slug || rid;
   const { resolved, config: liveConfig } = useResolvedTheme();
   const config = liveConfig ?? restaurant.websiteConfig;
+  const boutique = !!orderActions && isBoutiqueOrder(config);
   const campaignHeader = config?.typography?.site?.template === "pink-coffee";
   const rules = websiteFulfillmentRules({...restaurant, websiteConfig: config});
   const pages = config?.pages ?? [],
@@ -487,7 +488,20 @@ export function SiteHeader({
         data-editor-label="Header"
         style={restaurantLayout ? {...style, background: base[0]} : style}
       >
-        <div className={restaurantLayout ? "website-restaurant-cover" : undefined} data-height={header.restaurant.height} style={coverStyle}>
+        {boutique ? (
+          <div className="boutique-heading">
+            <button type="button" className="boutique-brand" aria-haspopup="dialog" aria-expanded={menuOpen}
+              aria-label={`${header.logo.text || restaurant.name} · ${t("navPrimary")}`} onClick={() => setMenuOpen(true)}>
+              {header.logo.text || restaurant.name}
+            </button>
+            {showCart && <button type="button" className="boutique-bag" data-commerce-cart onClick={openCart}
+              aria-label={`${labels.cart} · ${count}`} aria-haspopup="dialog">
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+                strokeLinecap="round" strokeLinejoin="round"><path d="M4 8h16l1 13H3L4 8Zm4 1V6a4 4 0 0 1 8 0v3" /></svg>
+              {count > 0 && <span>{count}</span>}
+            </button>}
+          </div>
+        ) : <div className={restaurantLayout ? "website-restaurant-cover" : undefined} data-height={header.restaurant.height} style={coverStyle}>
         {restaurantLayout && cover ? <FramedBackground src={cover} framing={bg.framing} overlay={`linear-gradient(to top, rgb(0 0 0 / ${Math.max(0.45, bg.overlay / 100)}), transparent)`} /> : bg.mode === "image" && bg.image ? <FramedBackground src={bg.image} framing={bg.framing} overlay={`linear-gradient(rgb(0 0 0 / ${bg.overlay / 100}),rgb(0 0 0 / ${bg.overlay / 100}))`} /> : null}
         <div className="website-header-inner">
           {mobileCatalogue?.heading}
@@ -560,7 +574,7 @@ export function SiteHeader({
           {header.logo.type === "image" && logoImage && logo}
           {header.restaurant.show_name && <h1 data-restaurant-identity>{header.logo.text || restaurant.name}</h1>}
         </div>}
-        </div>
+        </div>}
         {!header.navigation.enabled && loyaltyHref && (
           <Link href={loyaltyHref} data-loyalty-entry className="flex min-h-11 items-center justify-center gap-2 bg-[var(--surface)] px-4 text-sm font-semibold text-[var(--text)] underline underline-offset-4">
             {t("loyaltyMyCard")}

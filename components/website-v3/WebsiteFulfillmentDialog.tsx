@@ -13,7 +13,8 @@ import { flushSync } from "react-dom";
 import { useI18n } from "@/lib/i18n";
 import type { Restaurant } from "@/lib/types";
 import type { WebsiteOrderDesign } from "@/lib/websiteOrder";
-import { websiteOrderCopy } from "@/lib/websiteOrder";
+import { WebsiteServiceChoices } from "@/components/WebsiteOrderEntry";
+import { isBoutiqueOrder, websiteOrderCopy } from "@/lib/websiteOrder";
 import { DeliveryAddressAutocomplete } from "@/components/DeliveryAddressAutocomplete";
 import { useAddressAutocomplete } from "@/hooks/useAddressAutocomplete";
 import type { DeliveryAddressSuggestion } from "@/services/api";
@@ -84,7 +85,11 @@ export function WebsiteFulfillmentDialog({
   useWebsitePanelDismiss(dialog, anchor, open, onClose);
   const rules = websiteFulfillmentRules(restaurant);
   const initialType = fixedMode ?? resolveWebsiteOrderType(restaurant, selection.orderType) as "pickup" | "delivery";
-  const [type, setType] = useState(initialType);
+  const boutique = isBoutiqueOrder(config);
+  const chooseFirst = boutique && !fixedMode && rules.canChooseMode;
+  const [chosenType, setType] = useState<"delivery" | "pickup" | null>(chooseFirst ? null : initialType);
+  const type = chosenType ?? initialType;
+  const choosing = chooseFirst && !chosenType;
   const [address, setAddress] = useState(selection.address ?? "");
   const autocomplete = useAddressAutocomplete(String(restaurant.id));
   const [addressSelection, setAddressSelection] = useState<DeliveryAddressSuggestion | undefined>(selection.addressSelection);
@@ -109,7 +114,7 @@ export function WebsiteFulfillmentDialog({
   const offerAccountAccess = entryAccount && (accountAccess || preview) && (preview || customerStatus !== "authenticated");
   const showAccountChoice = offerAccountAccess && offerSignIn && !guestContinued && !signingOut;
   const showOptionalSignIn = offerAccountAccess && (!offerSignIn || (step && guestContinued));
-  const fulfillmentTitle = type === "delivery" ? (arrival ? copy.deliveryQuestion : copy.addressField) : copy.pickupTitle;
+  const fulfillmentTitle = type === "delivery" ? (boutique ? copy.checkDelivery : arrival ? copy.deliveryQuestion : copy.addressField) : copy.pickupTitle;
   const addressEdited = useRef(false);
   const [editingSavedAddress, setEditingSavedAddress] = useState(false);
   const initialDate = selection.schedulingIntent?.scheduledFor;
@@ -141,7 +146,7 @@ export function WebsiteFulfillmentDialog({
     if (open && node && !node.open) {
       addressEdited.current = false;
       setEditingSavedAddress(false);
-      setType(initialType);
+      setType(chooseFirst ? null : initialType);
       setAddress(selection.address ?? "");
       setAddressSelection(selection.addressSelection);
       setError("");
@@ -158,7 +163,7 @@ export function WebsiteFulfillmentDialog({
       generation.current++;
       node?.close();
     }
-  }, [open, anchor, initialType, selection.address, selection.addressSelection, initialDate, initialStart, initialEnd]);
+  }, [open, anchor, initialType, chooseFirst, selection.address, selection.addressSelection, initialDate, initialStart, initialEnd]);
   useEffect(() => {
     if (step && !preview) heading.current?.focus({ preventScroll: true });
   }, [step, preview, showAccountChoice]);
@@ -308,10 +313,18 @@ export function WebsiteFulfillmentDialog({
       if (!step) onClose();
     }
   };
+  const selectMode = (mode: "pickup" | "delivery") => {
+    generation.current++;
+    setType(mode);
+    setRequestedIntent(mode === selection.orderType ? selection.schedulingIntent ?? null : null);
+    setScheduleRequested(mode === selection.orderType && !!selection.schedulingIntent);
+    setError("");
+    if (boutique) heading.current?.focus({ preventScroll: true });
+  };
   const form = (
       <form onSubmit={submit}>
         <header className="website-entry-heading">
-          {step ? <>
+          {step && !boutique ? <>
             <button type="button" className="website-order-step-back" onClick={onClose}>
               <ArrowLeftIcon aria-hidden="true" className="rtl:rotate-180" />{copy.backToService}
             </button>
@@ -336,7 +349,7 @@ export function WebsiteFulfillmentDialog({
             )}
           </div>
         )}
-        {!fixedMode && rules.canChooseMode && <div className="website-service-tabs" role="tablist">
+        {!boutique && !fixedMode && rules.canChooseMode && <div className="website-service-tabs" role="tablist">
           {(["pickup", "delivery"] as const)
             .filter((mode) =>
               mode === "pickup"
@@ -350,13 +363,7 @@ export function WebsiteFulfillmentDialog({
                 aria-selected={mode === type}
                 key={mode}
                 disabled={busy}
-                onClick={() => {
-                  generation.current++;
-                  setType(mode);
-                  setRequestedIntent(mode === selection.orderType ? selection.schedulingIntent ?? null : null);
-                  setScheduleRequested(mode === selection.orderType && !!selection.schedulingIntent);
-                  setError("");
-                }}
+                onClick={() => selectMode(mode)}
               >
                 {copy[mode]}
               </button>
@@ -376,6 +383,7 @@ export function WebsiteFulfillmentDialog({
           {preview ? <button type="button" className="customer-entry-optional-sign-in" disabled>{t("accountSignIn")}</button> : <CustomerSignIn restaurantId={restaurant.id} variant="link" />}
         </div>}
         <div className="website-fulfillment-body" data-service={type}>
+          {boutique && !showAccountChoice && type === "delivery" && !addressSelection && <p className="boutique-hint">{copy.deliveryHint}</p>}
           {showAccountChoice ? <section className="website-entry-choice">
             <div className="website-entry-login">
               <div className="website-entry-login-action" inert={!preview && customerStatus === "loading" || undefined}>
@@ -463,11 +471,13 @@ export function WebsiteFulfillmentDialog({
               : showSavedAddress ? t("entrySavedDeliveryUse") : arrival ? copy.checkDelivery : copy.confirmDelivery}
           </button>
         </div>}
-        {arrival && <button type="button" className="website-browse-menu" onClick={onClose}>{copy.browseMenu}</button>}
+        {chooseFirst && <button type="button" className="website-browse-menu" disabled={busy}
+          onClick={() => { generation.current++; setType(null); }}>{copy.backToService}</button>}
+        {(arrival || (boutique && step)) && !chooseFirst && <button type="button" className="website-browse-menu" onClick={onClose}>{step ? copy.backToService : copy.browseMenu}</button>}
       </form>
   );
 
-  if (step) return <section className="website-order-step" aria-labelledby={titleId}>{form}</section>;
+  if (step && !boutique) return <section className="website-order-step" aria-labelledby={titleId}>{form}</section>;
 
   return (
     <dialog
@@ -487,7 +497,14 @@ export function WebsiteFulfillmentDialog({
       aria-busy={accountAccess && customerStatus === "loading" || undefined}
       style={orderFulfillmentColorVariables(config?.customPalette, design) as CSSProperties}
     >
-      {form}
+      {choosing ? <section className="boutique-choices">
+        <header className="website-entry-heading">
+          <h2 id={titleId} ref={heading} tabIndex={-1}>{copy.serviceQuestion}</h2>
+          <button type="button" className="website-fulfillment-close" onClick={onClose} aria-label={copy.close} autoFocus>×</button>
+        </header>
+        <WebsiteServiceChoices onChoose={selectMode} />
+        <button type="button" className="website-browse-menu" onClick={onClose}>{copy.browseMenu}</button>
+      </section> : form}
     </dialog>
   );
 }
