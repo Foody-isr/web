@@ -812,7 +812,17 @@ test.describe("page-specific boutique ordering", () => {
         await surface.locator(".website-browse-menu").click();
       }
       await expect(dialog).not.toBeVisible();
-      await expect(page.locator(".boutique-brand")).toBeVisible();
+      const logo = page.locator('.boutique-heading [data-header-element="logo"]');
+      await expect(logo).toHaveAttribute("href", `/r/${id}`);
+      await expect(logo).toHaveText("");
+      const image = logo.getByRole("img", { name: "Entry Demo" });
+      await expect(image).toHaveAttribute("src", "/logo-icon.svg");
+      await expect(image).toHaveCSS("height", "44px");
+      await expect.poll(() => image.evaluate((node: HTMLImageElement) => node.naturalWidth)).toBeGreaterThan(0);
+      await page.locator(".boutique-heading .website-header-menu").click();
+      await expect(page.locator(".website-header-menu-dialog")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.locator(".website-header-menu-dialog")).not.toBeVisible();
       await expect(page.locator(".boutique-bag")).toBeVisible();
       await expect(page.locator(".boutique-service")).toBeVisible();
       const first = page.locator(".website-order-item").first();

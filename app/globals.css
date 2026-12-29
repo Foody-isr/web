@@ -1683,7 +1683,7 @@ html[data-website-editor=edit] .website-animated-letter {animation:none;}
   display:flex; justify-content:space-between; align-items:center;
   min-height:64px; gap:10px; padding:8px 5%;
 }
-[data-boutique] .boutique-brand { font:36px/1 Eros,Georgia,serif; letter-spacing:.02em; text-align:start; min-height:44px; }
+[data-boutique] .boutique-heading .website-header-menu { display:inline-flex; margin-inline-start:auto; }
 [data-boutique] .boutique-bag { display:flex; align-items:center; justify-content:center; gap:7px; min-width:36px; min-height:44px; font-weight:600; }
 .boutique-bag svg { width:24px; height:24px; }
 [data-boutique] .website-fulfillment-bar:has(.boutique-service) { margin-block:1px 17px; padding-block:0; background:transparent; border:0; box-shadow:none; border-radius:0; }
@@ -1760,7 +1760,6 @@ html[data-website-editor=edit] .website-animated-letter {animation:none;}
 [data-boutique] .website-entry-heading h2 { font:700 21px/1.25 var(--shop-font); letter-spacing:-.45px; }
 @media (min-width:630px) {
   [data-boutique] .boutique-heading { min-height:80px; }
-  [data-boutique] .boutique-brand { font-size:44px; }
   [data-boutique] .boutique-service { font-size:16px; }
   [data-boutique] .boutique-service u { display:inline; margin-inline-start:17px; }
   [data-boutique] .website-order-navigation[data-shape=underline] nav a { font-size:17px; }
