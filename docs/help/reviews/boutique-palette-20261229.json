@@ -1,0 +1,48 @@
+{
+  "files": [
+    {
+      "path": "app/globals.css",
+      "sha256": "c08580434d5a895757a6adcb4c30b227ded13c7ee81c35c0902cf9b21e723a86",
+      "baseSha256": "4808b2f170401a2a9e96c26e30eef8fda20b6165eda1944026e66ee3a2d03d57",
+      "features": [
+        "guest-ordering",
+        "website-order-design",
+        "website-sections"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "Restores the documented color mapping on boutique order pages. Existing published site, menu, product and button colors apply to the same elements. The editing steps, guest actions, labels and data stay the same."
+    },
+    {
+      "path": "components/website-v3/SiteHeader.tsx",
+      "sha256": "6cf631380fe2a16e10f80f58648c27a6c6b02ed39189f1f300000d74120f8d84",
+      "baseSha256": "8bf7ddd5511d17e2b0b3b1205c61ff615f797592f3c78c84b18e37674df8bd34",
+      "features": [
+        "customers-loyalty-program",
+        "website-design",
+        "website-journey",
+        "website-navigation",
+        "website-order-design",
+        "website-qr-customize-your-site",
+        "website-sections"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "The boutique header once again displays the configured title and icon colors. Existing site design controls, navigation and cart shortcuts require no changes to the instructions."
+    },
+    {
+      "path": "components/website-v3/WebsiteFulfillmentDialog.tsx",
+      "sha256": "e6984404792ee64402b49660f076d7571d4fc0fdff476947d00f1825c97045f1",
+      "baseSha256": "61f83dd4dc7e8695218135a30ab7beb736a4b0ecb4268c5a6ce5c4bdd03394bf",
+      "features": [
+        "guest-account-tracking",
+        "website-design",
+        "website-journey",
+        "website-navigation",
+        "website-order-design",
+        "website-qr-customize-your-site",
+        "website-sections"
+      ],
+      "disposition": "no-user-impact",
+      "reason": "The boutique service sheet now honors the existing delivery or pickup style for the full-screen journey. The guide already explains where to assign these colors. All three service paths, fields and publishing steps are unchanged."
+    }
+  ]
+}

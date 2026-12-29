@@ -495,7 +495,7 @@ export function WebsiteFulfillmentDialog({
       data-optional-sign-in={showOptionalSignIn}
       data-field-checkout-offer-sign-in={offerSignIn}
       aria-busy={accountAccess && customerStatus === "loading" || undefined}
-      style={orderFulfillmentColorVariables(config?.customPalette, design) as CSSProperties}
+      style={orderFulfillmentColorVariables(config?.customPalette, design, step ? type : undefined) as CSSProperties}
     >
       {choosing ? <section className="boutique-choices">
         <header className="website-entry-heading">
